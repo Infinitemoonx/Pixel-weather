@@ -233,13 +233,14 @@ class MainViewModel(
         lon: Double,
         name: String,
         geo: GeoInfo? = null,
-        isRefresh: Boolean = false
+        isRefresh: Boolean = false,
+        explicitCityIndex: Int? = null
     ) {
         val seq = ++weatherReqSeq
         val settings = _uiState.value.settings
         val cached = repo.getCachedSnapshot(lat, lon, settings.dataSource)
 
-        val matchedIdx = repo.prefsStore.findCityIndex(_uiState.value.savedCities, lat, lon)
+        val matchedIdx = explicitCityIndex ?: repo.prefsStore.findCityIndex(_uiState.value.savedCities, lat, lon, name)
         val locObj = CityLocation(name = name, lat = lat, lon = lon, geo = geo)
 
         _uiState.update { st ->
@@ -344,7 +345,7 @@ class MainViewModel(
         haptic(HapticStyle.LIGHT)
         sfx(SfxType.SWITCH)
         _uiState.update { it.copy(activeCityIndex = index, showCityManager = false) }
-        loadCoordinates(city.lat, city.lon, city.name, city.geo)
+        loadCoordinates(city.lat, city.lon, city.name, city.geo, explicitCityIndex = index)
     }
 
     fun selectSearchResultOnHome(item: CitySearchResult) {
@@ -466,6 +467,8 @@ class MainViewModel(
         }
 
         viewModelScope.launch {
+            val prevTone = _uiState.value.statusTone
+            val prevText = _uiState.value.statusText
             _uiState.update {
                 it.copy(
                     isLocatingGps = true,
@@ -475,7 +478,13 @@ class MainViewModel(
             }
             val res = locationHelper.getCurrentLocation(8000L)
             if (res == null) {
-                _uiState.update { it.copy(isLocatingGps = false) }
+                _uiState.update {
+                    it.copy(
+                        isLocatingGps = false,
+                        statusTone = if (silent) prevTone else StatusPillTone.ERROR,
+                        statusText = if (silent) prevText else "✕ 定位超时"
+                    )
+                }
                 if (!silent) {
                     haptic(HapticStyle.MEDIUM)
                     sfx(SfxType.ALERT)
@@ -484,15 +493,15 @@ class MainViewModel(
                 return@launch
             }
 
+            _uiState.update { it.copy(statusText = "◌ 正在解析位置") }
             val geo = repo.reverseGeocode(res.lat, res.lon, _uiState.value.settings)
             val displayName = geo?.displayName?.takeIf { it.isNotEmpty() }
                 ?: BuiltinCities.findNearestBuiltinCity(res.lat, res.lon, 1.2)
                 ?: WeatherUtils.formatCoords(res.lat, res.lon)
             val geoInfo = geo?.toGeoInfo()
 
-            // 更新首位 GPS 槽位
-            val list = _uiState.value.savedCities.toMutableList()
-            val gpsIdx = list.indexOfFirst { it.isGps }
+            // 更新首位 GPS 槽位（始终置于列表首位）
+            val list = _uiState.value.savedCities.filterNot { it.isGps }.toMutableList()
             val gpsEntry = SavedCity(
                 id = "gps",
                 name = displayName,
@@ -501,16 +510,31 @@ class MainViewModel(
                 isGps = true,
                 geo = geoInfo
             )
-            if (gpsIdx >= 0) {
-                list[gpsIdx] = gpsEntry
-            } else {
-                list.add(0, gpsEntry)
-            }
+            list.add(0, gpsEntry)
             repo.prefsStore.saveSavedCities(list)
+
+            val curSettings = _uiState.value.settings
+            val nextSettings = if (curSettings.autoGps) {
+                val updated = curSettings.copy(
+                    homeDefaultCity = CityLocation(
+                        name = displayName,
+                        lat = res.lat,
+                        lon = res.lon,
+                        geo = geoInfo
+                    )
+                )
+                repo.prefsStore.saveSettings(updated)
+                WeatherClockWidgetProvider.updateAllWidgetTypes(appContext)
+                WeatherNotificationHelper.updateOngoingNotification(appContext)
+                updated
+            } else {
+                curSettings
+            }
 
             _uiState.update {
                 it.copy(
                     isLocatingGps = false,
+                    settings = nextSettings,
                     savedCities = list,
                     activeCityIndex = 0,
                     showCityManager = false
@@ -521,7 +545,7 @@ class MainViewModel(
                 sfx(SfxType.REFRESH)
                 showToast("已定位至: $displayName")
             }
-            loadCoordinates(res.lat, res.lon, displayName, geoInfo)
+            loadCoordinates(res.lat, res.lon, displayName, geoInfo, explicitCityIndex = 0)
         }
     }
 

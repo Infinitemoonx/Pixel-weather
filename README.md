@@ -35,6 +35,7 @@
 ```text
 weather/
 ├── README.md
+├── TECHNICAL_DOC.md                    # 面向开发者与 Agent 的完整技术开发指南
 └── android/
     ├── build.gradle.kts
     ├── settings.gradle.kts
@@ -70,6 +71,12 @@ weather/
         │   └── NotificationRefreshReceiver.kt  # 通知栏快捷刷新广播接收器
         └── test/java/com/pixel/meteo/          # JVM 单元测试套件
 ```
+
+---
+
+## 📚 技术文档
+
+如需快速了解架构全貌、核心业务链路、数据模型与修改规范，请直接参阅 [TECHNICAL_DOC.md](./TECHNICAL_DOC.md)。
 
 ---
 

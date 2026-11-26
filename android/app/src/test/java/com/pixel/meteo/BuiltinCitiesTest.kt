@@ -36,6 +36,15 @@ class BuiltinCitiesTest {
     }
 
     @Test
+    fun `findBuiltinChinaCityByName does not fall back to nearby cities`() {
+        assertNull(BuiltinCities.findBuiltinChinaCityByName("潍坊市"))
+        val hz = BuiltinCities.findBuiltinChinaCityByName("杭州市")
+        assertNotNull(hz)
+        assertEquals("浙江省", hz?.province)
+        assertEquals("杭州市", hz?.city)
+    }
+
+    @Test
     fun `findNearestBuiltinCity formats foreign city with country`() {
         val nearTokyo = BuiltinCities.findNearestBuiltinCity(35.68, 139.65)
         assertEquals("东京 · 日本", nearTokyo)

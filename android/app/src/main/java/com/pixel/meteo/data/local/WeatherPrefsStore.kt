@@ -156,8 +156,17 @@ class WeatherPrefsStore(context: Context) {
         return out
     }
 
-    fun findCityIndex(list: List<SavedCity>, lat: Double, lon: Double): Int =
-        list.indexOfFirst { abs(it.lat - lat) < 0.12 && abs(it.lon - lon) < 0.12 }
+    fun findCityIndex(list: List<SavedCity>, lat: Double, lon: Double, preferredName: String = ""): Int {
+        val exact = list.indexOfFirst { abs(it.lat - lat) < 0.005 && abs(it.lon - lon) < 0.005 }
+        if (exact >= 0) return exact
+        if (preferredName.isNotBlank()) {
+            val byName = list.indexOfFirst {
+                it.name == preferredName && abs(it.lat - lat) < 0.12 && abs(it.lon - lon) < 0.12
+            }
+            if (byName >= 0) return byName
+        }
+        return list.indexOfFirst { abs(it.lat - lat) < 0.12 && abs(it.lon - lon) < 0.12 }
+    }
 
     fun makeCityId(lat: Double, lon: Double): String =
         String.format(Locale.US, "%.2f,%.2f", lat, lon)
@@ -191,8 +200,8 @@ class WeatherPrefsStore(context: Context) {
         store[exactKey]?.let { return it }
         for ((_, value) in store) {
             if (value.dataSource == dataSource &&
-                abs(value.lat - lat) < 0.15 &&
-                abs(value.lon - lon) < 0.15
+                abs(value.lat - lat) < 0.03 &&
+                abs(value.lon - lon) < 0.03
             ) {
                 return value
             }

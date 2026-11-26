@@ -19,7 +19,7 @@ class AppContainer(application: Application) {
     val pixelFeedback = PixelFeedback(application)
     val locationHelper = NativeLocationHelper(application)
     val mapTileManager = MapTileManager()
-    val geocodingApi = GeocodingApi(httpClient)
+    val geocodingApi = GeocodingApi(httpClient, locationHelper::reverseGeocodeNative)
     val metNoWeatherApi = MetNoWeatherApi(httpClient)
     val qqWeatherApi = QqWeatherApi(httpClient, geocodingApi, metNoWeatherApi)
     val qWeatherApi = QWeatherApi(httpClient)

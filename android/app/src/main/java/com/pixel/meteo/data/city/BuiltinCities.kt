@@ -207,18 +207,21 @@ object BuiltinCities {
     fun normalizeCityToken(s: String?): String =
         s.orEmpty().trim().replace(SUFFIX_REGEX, "")
 
-    fun findBuiltinChinaCity(lat: Double, lon: Double, knownName: String = ""): BuiltinCityEntry? {
+    fun findBuiltinChinaCityByName(knownName: String): BuiltinCityEntry? {
+        if (knownName.isBlank()) return null
         val chinaCities = BUILTIN_CITIES.filter { it.country == "中国" }
-        if (knownName.isNotBlank()) {
-            val rawFirst = knownName.split(" · ")[0].trim()
-            val normFirst = normalizeCityToken(rawFirst)
-            val byName = chinaCities.firstOrNull { c ->
-                normalizeCityToken(c.name) == normFirst ||
-                    normalizeCityToken(c.city) == normFirst ||
-                    c.name == rawFirst
-            }
-            if (byName != null) return byName
+        val rawFirst = knownName.split(" · ")[0].trim()
+        val normFirst = normalizeCityToken(rawFirst)
+        return chinaCities.firstOrNull { c ->
+            normalizeCityToken(c.name) == normFirst ||
+                normalizeCityToken(c.city) == normFirst ||
+                c.name == rawFirst
         }
+    }
+
+    fun findBuiltinChinaCity(lat: Double, lon: Double, knownName: String = ""): BuiltinCityEntry? {
+        findBuiltinChinaCityByName(knownName)?.let { return it }
+        val chinaCities = BUILTIN_CITIES.filter { it.country == "中国" }
         if (lat in 18.0..54.0 && lon in 73.0..136.0) {
             var best: BuiltinCityEntry? = null
             var bestDist = Double.POSITIVE_INFINITY

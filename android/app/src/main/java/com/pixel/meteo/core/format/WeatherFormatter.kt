@@ -11,16 +11,20 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 object WeatherFormatter {
-    private val DISTRICT_SUFFIX_REGEX = Regex("(区|县|旗|盟|自治州|街道|镇|乡)$")
+    private val COUNTY_SUFFIX_REGEX = Regex("(区|县|旗|盟|自治州|特区|林区)$")
+    private val TOWN_SUFFIX_REGEX = Regex("(街道|镇|乡|苏木)$")
     private val CJK_REGEX = Regex(".*[\\u4e00-\\u9fa5].*")
 
     fun shortCityName(name: String?): String {
         if (name.isNullOrBlank()) return "北京市"
         val parts = name.trim().split(Regex("\\s*·\\s*")).filter { it.isNotEmpty() }
         if (parts.size >= 2) {
-            val districtPart = parts.drop(1).firstOrNull { DISTRICT_SUFFIX_REGEX.containsMatchIn(it) }
-            if (districtPart != null) return districtPart
-            val citySuffix = parts.drop(1).firstOrNull { it.endsWith("市") || CJK_REGEX.matches(it) }
+            val countyPart = parts.drop(1).firstOrNull { COUNTY_SUFFIX_REGEX.containsMatchIn(it) }
+            if (countyPart != null) return countyPart
+            if (parts[1].endsWith("市")) return parts[1]
+            val townPart = parts.drop(1).firstOrNull { TOWN_SUFFIX_REGEX.containsMatchIn(it) }
+            if (townPart != null) return townPart
+            val citySuffix = parts.drop(1).firstOrNull { CJK_REGEX.matches(it) }
             if (citySuffix != null && parts[0] == "中国") return citySuffix
         }
         return parts.firstOrNull() ?: "北京市"

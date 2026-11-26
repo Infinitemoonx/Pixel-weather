@@ -414,8 +414,14 @@ private fun HomeSearchAndQuickCitiesCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 quickEntries.forEach { (idx, name, loc) ->
-                    val isCurrent = abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
-                        abs(loc.lon - uiState.currentLocation.lon) < 0.12
+                    val isCurrent = if (uiState.savedCities.isNotEmpty()) {
+                        idx == uiState.activeCityIndex &&
+                            abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
+                            abs(loc.lon - uiState.currentLocation.lon) < 0.12
+                    } else {
+                        abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
+                            abs(loc.lon - uiState.currentLocation.lon) < 0.12
+                    }
                     val cached = viewModel.getAnyCachedSummary(loc.lat, loc.lon)
                     val tempStr = cached?.snapshot?.current?.temperature2m?.let {
                         WeatherFormatter.formatTemp(it, uiState.settings.tempUnit, 0, false)
@@ -500,17 +506,37 @@ private fun HomeHeroSection(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        val activeSaved = uiState.savedCities.getOrNull(uiState.activeCityIndex)
+        val isCurrentGps = activeSaved?.isGps == true &&
+            abs(activeSaved.lat - uiState.currentLocation.lat) < 0.02 &&
+            abs(activeSaved.lon - uiState.currentLocation.lon) < 0.02
+        val geo = uiState.currentLocation.geo
+        val heroTitle = if (geo != null && geo.district.isNotEmpty() && geo.city.isNotEmpty() && geo.district != geo.city) {
+            "${geo.city} · ${geo.district}"
+        } else {
+            uiState.currentLocation.name
+        }
+        val heroStreet = if (geo != null && geo.district.isNotEmpty() && geo.city.isNotEmpty() && geo.district != geo.city) {
+            geo.street.takeIf { it.isNotEmpty() && it != geo.district && it != geo.city }.orEmpty()
+        } else {
+            ""
+        }
+
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (isCurrentGps) {
+                PixelIcon("gps", 14.dp)
+            }
             Text(
-                text = uiState.currentLocation.name,
+                text = heroTitle,
                 fontFamily = ZpixFont,
                 fontSize = 19.sp,
                 color = PixelColors.TextMain,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
             Box(
                 modifier = Modifier
@@ -528,6 +554,17 @@ private fun HomeHeroSection(
             ) {
                 PixelIcon(if (isSaved) "star" else "star-empty", 15.dp)
             }
+        }
+
+        if (heroStreet.isNotEmpty()) {
+            Text(
+                text = if (isCurrentGps) "GPS · $heroStreet" else heroStreet,
+                fontFamily = ZpixFont,
+                fontSize = 10.sp,
+                color = PixelColors.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         // 多城市页码指示点

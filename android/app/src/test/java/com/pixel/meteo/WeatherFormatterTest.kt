@@ -32,6 +32,10 @@ class WeatherFormatterTest {
         assertEquals("1:30 PM", WeatherFormatter.formatClockHM(13, 30, TimeFormat.H12))
 
         assertEquals("海淀区", WeatherFormatter.shortCityName("北京市 · 海淀区 · 中关村"))
+        assertEquals("海淀区", WeatherFormatter.shortCityName("北京市 · 海淀区 · 紫竹院街道"))
+        assertEquals("昆山市", WeatherFormatter.shortCityName("苏州市 · 昆山市 · 玉山镇"))
+        assertEquals("温岭市", WeatherFormatter.shortCityName("台州市 · 温岭市"))
+        assertEquals("中牟县", WeatherFormatter.shortCityName("郑州市 · 中牟县 · 广惠街街道"))
         assertEquals("北京市", WeatherFormatter.shortCityName("北京市"))
         assertEquals("东京", WeatherFormatter.shortCityName("东京 · 日本"))
     }

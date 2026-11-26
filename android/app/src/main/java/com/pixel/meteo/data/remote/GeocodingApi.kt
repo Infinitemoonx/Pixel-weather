@@ -4,25 +4,24 @@ import com.pixel.meteo.core.format.WeatherFormatter
 import com.pixel.meteo.data.city.BuiltinCities
 import com.pixel.meteo.domain.model.CitySearchResult
 import com.pixel.meteo.domain.model.DataSource
+import com.pixel.meteo.domain.model.GeoInfo
 import com.pixel.meteo.domain.model.ReverseGeocodeResult
 import com.pixel.meteo.domain.model.UserSettings
+import kotlinx.serialization.json.JsonObject
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import kotlin.math.hypot
 
-class GeocodingApi(private val httpClient: HttpClient) {
+class GeocodingApi(
+    private val httpClient: HttpClient,
+    private val nativeGeocoder: (suspend (Double, Double) -> ReverseGeocodeResult?)? = null
+) {
 
     private fun enc(s: String): String = URLEncoder.encode(s, StandardCharsets.UTF_8.name())
 
-    fun formatGeoDisplayName(province: String, city: String, district: String, street: String): String {
-        val parts = mutableListOf<String>()
-        val base = city.ifEmpty { province }
-        if (base.isNotEmpty()) parts += base
-        if (district.isNotEmpty() && district != base) parts += district
-        if (street.isNotEmpty() && street != district && street != base) parts += street
-        return parts.joinToString(" · ")
-    }
+    fun formatGeoDisplayName(province: String, city: String, district: String, street: String): String =
+        Companion.formatGeoDisplayName(province, city, district, street)
 
     suspend fun unifiedCitySearch(query: String, settings: UserSettings): List<CitySearchResult> {
         val q = query.trim()
@@ -185,45 +184,46 @@ class GeocodingApi(private val httpClient: HttpClient) {
         var street = ""
         var country = ""
 
-        // 1) BigDataCloud 免 Key 逆地理编码
-        try {
-            val bdcUrl = String.format(
-                Locale.US,
-                "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.5f&longitude=%.5f&localityLanguage=zh-Hans",
-                lat,
-                lon
-            )
-            val bdc = httpClient.getJsonObject(bdcUrl, timeoutMs = 4500L)
-            country = bdc["countryName"].strOrNull().orEmpty()
-            province = bdc["principalSubdivision"].strOrNull().orEmpty()
-            city = bdc["city"].strOrNull().orEmpty().ifEmpty { province }
-            val locality = bdc["locality"].strOrNull().orEmpty()
-            if (locality.isNotEmpty() && locality != city) {
-                district = locality
-            }
-            val admins = bdc["localityInfo"].asObjOrNull()?.get("administrative").asArrOrNull()
-            if (admins != null) {
-                for (i in admins.size - 1 downTo 0) {
-                    val nm = admins[i].asObjOrNull()?.get("name").strOrNull()?.trim().orEmpty()
-                    if (nm.isNotEmpty() &&
-                        nm != country &&
-                        nm != province &&
-                        nm != city &&
-                        nm != district &&
-                        nm != "中华人民共和国" &&
-                        nm != "中国"
-                    ) {
-                        street = nm
-                        break
-                    }
+        // 1) 优先使用系统原生 Geocoder（无需海外请求，国内 ROM 支持良好）
+        val native = runCatching { nativeGeocoder?.invoke(lat, lon) }.getOrNull()
+        if (native != null) {
+            province = native.province
+            city = native.city
+            district = native.district
+            street = native.street
+            if (native.displayName.contains(" · ")) {
+                val last = native.displayName.substringAfterLast(" · ").trim()
+                if (last.isNotEmpty() && last != province && last != city && last != district && last != street) {
+                    country = last
                 }
             }
-        } catch (_: Exception) {
-            // fallback Nominatim
         }
 
-        // 2) 若尚未拿到街道或区县，使用 Nominatim 补齐
-        if (street.isEmpty() || district.isEmpty()) {
+        // 2) 若尚未拿到城市或区县，使用 BigDataCloud 免 Key 逆地理编码补齐
+        if (city.isEmpty() || district.isEmpty()) {
+            try {
+                val bdcUrl = String.format(
+                    Locale.US,
+                    "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.5f&longitude=%.5f&localityLanguage=zh-Hans",
+                    lat,
+                    lon
+                )
+                val bdc = httpClient.getJsonObject(bdcUrl, timeoutMs = 6000L)
+                val (res, bdcCountry) = parseBigDataCloudResponse(bdc)
+                if (country.isEmpty()) country = bdcCountry
+                if (province.isEmpty()) province = res.province
+                if (city.isEmpty() || (city == province && res.city.isNotEmpty() && res.city != province)) {
+                    city = res.city
+                }
+                if (district.isEmpty()) district = res.district
+                if (street.isEmpty()) street = res.street
+            } catch (_: Exception) {
+                // fallback Nominatim
+            }
+        }
+
+        // 3) 若尚未拿到城市或区县，使用 Nominatim 补齐
+        if (city.isEmpty() || district.isEmpty()) {
             try {
                 val url = String.format(
                     Locale.US,
@@ -232,32 +232,15 @@ class GeocodingApi(private val httpClient: HttpClient) {
                     lat,
                     lon
                 )
-                val data = httpClient.getJsonObject(url, timeoutMs = 3200L)
-                val addr = data["address"].asObjOrNull()
-                if (addr != null) {
-                    if (country.isEmpty()) country = addr["country"].strOrNull().orEmpty()
-                    if (province.isEmpty()) province = addr["state"].strOrNull() ?: addr["province"].strOrNull().orEmpty()
-                    if (city.isEmpty()) {
-                        city = addr["city"].strOrNull()
-                            ?: addr["town"].strOrNull()
-                            ?: addr["state"].strOrNull()
-                            ?: addr["country"].strOrNull()
-                            ?: ""
-                    }
-                    if (district.isEmpty()) {
-                        district = addr["city_district"].strOrNull()
-                            ?: addr["district"].strOrNull()
-                            ?: addr["county"].strOrNull()
-                            ?: ""
-                    }
-                    if (street.isEmpty()) {
-                        street = addr["suburb"].strOrNull()
-                            ?: addr["neighbourhood"].strOrNull()
-                            ?: addr["road"].strOrNull()
-                            ?: addr["village"].strOrNull()
-                            ?: ""
-                    }
+                val data = httpClient.getJsonObject(url, timeoutMs = 5000L)
+                val (res, nomCountry) = parseNominatimResponse(data)
+                if (country.isEmpty()) country = nomCountry
+                if (province.isEmpty()) province = res.province
+                if (city.isEmpty() || (city == province && res.city.isNotEmpty() && res.city != province)) {
+                    city = res.city
                 }
+                if (district.isEmpty()) district = res.district
+                if (street.isEmpty()) street = res.street
             } catch (_: Exception) {
                 // ignore
             }
@@ -278,6 +261,197 @@ class GeocodingApi(private val httpClient: HttpClient) {
             ReverseGeocodeResult(province, city, district, street, displayName)
         } else {
             null
+        }
+    }
+
+    companion object {
+        private val MUNICIPALITY_REGEX = Regex("^(北京|上海|天津|重庆)市?$")
+        private val DISTRICT_SUFFIX_REGEX = Regex("(区|县|旗|新区|自治县|自治旗|特区|林区)$")
+        private val CHINA_COUNTRY_REGEX = Regex("^(中国|中华人民共和国)$")
+
+        fun formatGeoDisplayName(province: String, city: String, district: String, street: String): String {
+            val parts = mutableListOf<String>()
+            val base = city.ifEmpty { province }
+            if (base.isNotEmpty()) parts += base
+            if (district.isNotEmpty() && district != base) parts += district
+            if (street.isNotEmpty() && street != district && street != base) parts += street
+            return parts.joinToString(" · ")
+        }
+
+        internal fun parseChineseAddressLine(addressLine: String): GeoInfo {
+            var s = addressLine.trim()
+                .replace(Regex("^(中华人民共和国|中国)[\\s,，]*"), "")
+                .trim()
+            if (s.isEmpty()) return GeoInfo()
+
+            // 1) 直辖市：北京市海淀区紫竹院街道...
+            val muniMatch = Regex("^(北京|上海|天津|重庆)市?").find(s)
+            if (muniMatch != null) {
+                val muni = "${muniMatch.groupValues[1]}市"
+                val rest = s.substring(muniMatch.range.last + 1).trimStart(' ', ',', '，')
+                val distMatch = Regex("^([^省市区县旗盟\\s,，]{1,8}?(?:新区|自治县|自治旗|区|县|旗|市))").find(rest)
+                val district = distMatch?.groupValues?.get(1).orEmpty()
+                val afterDist = if (distMatch != null) rest.substring(distMatch.range.last + 1) else rest
+                val streetMatch = Regex("^([^省市区县旗\\s,，]{1,12}?(?:街道|镇|乡|苏木))").find(afterDist)
+                val street = streetMatch?.groupValues?.get(1).orEmpty()
+                return GeoInfo(province = muni, city = muni, district = district, street = street)
+            }
+
+            // 2) 省 / 自治区 / 特别行政区
+            val provMatch = Regex("^([^省市区县\\s,，]{2,10}?(?:省|自治区|特别行政区))").find(s)
+            val province = provMatch?.groupValues?.get(1).orEmpty()
+            var rest = if (provMatch != null) s.substring(provMatch.range.last + 1).trimStart(' ', ',', '，') else s
+
+            val cityMatch = Regex("^([^省市盟\\s,，]{1,12}?(?:自治州|地区|盟|市))").find(rest)
+            val city = cityMatch?.groupValues?.get(1).orEmpty()
+            if (cityMatch != null) {
+                rest = rest.substring(cityMatch.range.last + 1).trimStart(' ', ',', '，')
+            }
+
+            val distMatch = Regex("^([^省市区县旗\\s,，]{1,14}?(?:新区|自治县|自治旗|区|县|旗|市))").find(rest)
+            val district = distMatch?.groupValues?.get(1).orEmpty().takeIf { it != city } ?: ""
+            if (distMatch != null && district.isNotEmpty()) {
+                rest = rest.substring(distMatch.range.last + 1).trimStart(' ', ',', '，')
+            }
+
+            val streetMatch = Regex("^([^省市区县旗\\s,，]{1,12}?(?:街道|镇|乡|苏木))").find(rest)
+            val street = streetMatch?.groupValues?.get(1).orEmpty()
+
+            return GeoInfo(
+                province = province,
+                city = city.ifEmpty { province },
+                district = district,
+                street = street
+            )
+        }
+
+        internal fun parseBigDataCloudResponse(bdc: JsonObject): Pair<ReverseGeocodeResult, String> {
+            val country = bdc["countryName"].strOrNull()?.trim().orEmpty()
+            val principalSub = bdc["principalSubdivision"].strOrNull()?.trim().orEmpty()
+            val bdcCity = bdc["city"].strOrNull()?.trim().orEmpty()
+            val locality = bdc["locality"].strOrNull()?.trim().orEmpty()
+
+            var admProvince = ""
+            var admCity = ""
+            var admDistrict = ""
+            var admStreet = ""
+
+            val admins = bdc["localityInfo"].asObjOrNull()?.get("administrative").asArrOrNull()
+            if (admins != null) {
+                for (el in admins) {
+                    val obj = el.asObjOrNull() ?: continue
+                    val nm = obj["name"].strOrNull()?.trim().orEmpty()
+                    val level = obj["adminLevel"].intOrNull() ?: continue
+                    if (nm.isEmpty() || nm == country || CHINA_COUNTRY_REGEX.matches(nm)) continue
+                    when (level) {
+                        4 -> if (admProvince.isEmpty()) admProvince = nm
+                        5 -> if (admCity.isEmpty()) admCity = nm
+                        6 -> if (admDistrict.isEmpty()) admDistrict = nm
+                        else -> if (level >= 7) admStreet = nm
+                    }
+                }
+            }
+
+            val province = principalSub.ifEmpty { admProvince }
+            val isMuni = MUNICIPALITY_REGEX.matches(province)
+            val city = when {
+                admCity.isNotEmpty() -> admCity
+                isMuni -> province
+                bdcCity.isNotEmpty() && !DISTRICT_SUFFIX_REGEX.containsMatchIn(bdcCity) -> bdcCity
+                else -> province
+            }
+            val district = when {
+                admDistrict.isNotEmpty() && admDistrict != city -> admDistrict
+                locality.isNotEmpty() && locality != city && locality != province -> locality
+                bdcCity.isNotEmpty() && bdcCity != city && bdcCity != province -> bdcCity
+                else -> ""
+            }
+            val street = admStreet.takeIf {
+                it.isNotEmpty() && it != province && it != city && it != district
+            }.orEmpty()
+
+            val displayName = formatGeoDisplayName(province, city, district, street)
+            return ReverseGeocodeResult(province, city, district, street, displayName) to country
+        }
+
+        internal fun parseNominatimResponse(data: JsonObject): Pair<ReverseGeocodeResult, String> {
+            val addr = data["address"].asObjOrNull()
+            val country = addr?.get("country").strOrNull()?.trim().orEmpty()
+            val countryCode = addr?.get("country_code").strOrNull()?.trim()?.lowercase().orEmpty()
+            val isChina = countryCode == "cn" || CHINA_COUNTRY_REGEX.containsMatchIn(country) || "中国" in country
+
+            var province = addr?.get("state").strOrNull()?.trim()
+                ?: addr?.get("province").strOrNull()?.trim().orEmpty()
+            var city = ""
+            var district = ""
+            var street = ""
+
+            if (isChina) {
+                val rawDisplay = data["display_name"].strOrNull().orEmpty()
+                val tokens = rawDisplay.split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !CHINA_COUNTRY_REGEX.matches(it) && !Regex("^\\d{4,6}$").matches(it) }
+                    .asReversed()
+
+                for (tok in tokens) {
+                    if (province.isEmpty() && (MUNICIPALITY_REGEX.matches(tok) || Regex("(省|自治区|特别行政区)$").containsMatchIn(tok))) {
+                        province = tok
+                        continue
+                    }
+                    if (MUNICIPALITY_REGEX.matches(tok)) {
+                        if (province.isEmpty()) province = tok
+                        if (city.isEmpty()) city = tok
+                        continue
+                    }
+                    if (province.isNotEmpty() && MUNICIPALITY_REGEX.matches(province) && city.isEmpty()) {
+                        city = province
+                    }
+                    if (city.isEmpty() && Regex("(市|自治州|地区|盟)$").containsMatchIn(tok) && tok != province) {
+                        city = tok
+                        continue
+                    }
+                    if (district.isEmpty() && Regex("(区|县|旗|新区|自治县|自治旗|市)$").containsMatchIn(tok) && tok != province && tok != city) {
+                        district = tok
+                        continue
+                    }
+                    if (street.isEmpty() && Regex("(街道|镇|乡|苏木)$").containsMatchIn(tok) && tok != district && tok != city) {
+                        street = tok
+                    }
+                }
+            }
+
+            if (addr != null) {
+                val rawAddrCity = addr["city"].strOrNull()?.trim().orEmpty()
+                if (city.isEmpty()) {
+                    if (isChina && DISTRICT_SUFFIX_REGEX.containsMatchIn(rawAddrCity)) {
+                        if (district.isEmpty()) district = rawAddrCity
+                    } else {
+                        city = rawAddrCity.ifEmpty {
+                            addr["town"].strOrNull()?.trim().orEmpty()
+                        }
+                    }
+                }
+                if (district.isEmpty()) {
+                    district = addr["city_district"].strOrNull()?.trim()
+                        ?: addr["district"].strOrNull()?.trim()
+                        ?: addr["county"].strOrNull()?.trim()
+                        ?: if (isChina && DISTRICT_SUFFIX_REGEX.containsMatchIn(rawAddrCity) && rawAddrCity != city) rawAddrCity else ""
+                }
+                if (city.isEmpty()) {
+                    city = province.ifEmpty { country }
+                }
+                if (street.isEmpty()) {
+                    street = addr["suburb"].strOrNull()?.trim()
+                        ?: addr["neighbourhood"].strOrNull()?.trim()
+                        ?: addr["town"].strOrNull()?.trim()?.takeIf { it != city && it != district }
+                        ?: addr["road"].strOrNull()?.trim()
+                        ?: addr["village"].strOrNull()?.trim()
+                        ?: ""
+                }
+            }
+
+            val displayName = formatGeoDisplayName(province, city, district, street)
+            return ReverseGeocodeResult(province, city, district, street, displayName) to country
         }
     }
 }

@@ -56,8 +56,8 @@ class QqWeatherApi(
             val prov = resolvedGeo.province.ifEmpty { resolvedGeo.city }
             val city = resolvedGeo.city.ifEmpty { resolvedGeo.province }
             val county = resolvedGeo.district
-            val builtin = BuiltinCities.findBuiltinChinaCity(lat, lon, city)
-                ?: BuiltinCities.findBuiltinChinaCity(lat, lon, prov)
+            val builtinByCity = BuiltinCities.findBuiltinChinaCityByName(city)
+            val builtin = builtinByCity ?: if (city == prov) BuiltinCities.findBuiltinChinaCityByName(prov) else null
             matched = QqLocationMatch(
                 province = builtin?.province ?: prov,
                 city = builtin?.city ?: city,
