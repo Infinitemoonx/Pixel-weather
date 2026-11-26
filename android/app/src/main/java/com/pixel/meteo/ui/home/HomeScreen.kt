@@ -1,10 +1,13 @@
 package com.pixel.meteo.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,18 +37,30 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import com.pixel.meteo.core.designsystem.PixelButton
 import com.pixel.meteo.core.designsystem.PixelCard
 import com.pixel.meteo.core.designsystem.PixelColors
@@ -62,6 +78,7 @@ import com.pixel.meteo.core.designsystem.PixelStatusPill
 import com.pixel.meteo.core.designsystem.PixelToastBanner
 import com.pixel.meteo.core.designsystem.PressStartFont
 import com.pixel.meteo.core.designsystem.ZpixFont
+import com.pixel.meteo.core.feedback.HapticStyle
 import com.pixel.meteo.core.format.WeatherFormatter
 import com.pixel.meteo.core.pixel.MiniLightPhaseIcon
 import com.pixel.meteo.core.pixel.PixelIcon
@@ -72,6 +89,7 @@ import com.pixel.meteo.domain.model.BuffKind
 import com.pixel.meteo.domain.model.CachedWeatherEntry
 import com.pixel.meteo.domain.model.CityLocation
 import com.pixel.meteo.domain.model.DailyForecastItem
+import com.pixel.meteo.domain.model.HomeModuleId
 import com.pixel.meteo.domain.model.HourlySlice
 import com.pixel.meteo.domain.model.LightPhase
 import com.pixel.meteo.domain.model.MinutelyForecast
@@ -86,6 +104,8 @@ import com.pixel.meteo.domain.model.WindUnit
 import com.pixel.meteo.ui.AppScreen
 import com.pixel.meteo.ui.MainUiState
 import com.pixel.meteo.ui.MainViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -102,6 +122,44 @@ fun HomeScreen(
     val weatherCode = curSlice?.weatherCode ?: 0
     val windSpeed = curSlice?.windSpeed ?: 10.0
 
+    val density = LocalDensity.current
+    val spacingPx = with(density) { 12.dp.toPx() }
+    val edgeThresholdPx = with(density) { 88.dp.toPx() }
+    val scrollState = rememberScrollState()
+
+    var draggingModule by remember { mutableStateOf<HomeModuleId?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var dragWindowY by remember { mutableFloatStateOf(0f) }
+    var viewportTopY by remember { mutableFloatStateOf(0f) }
+    var viewportBottomY by remember { mutableFloatStateOf(0f) }
+    var workingOrder by remember { mutableStateOf(HomeModuleId.normalizeOrder(uiState.settings.homeModuleOrder)) }
+    val moduleHeights = remember { mutableStateMapOf<HomeModuleId, Int>() }
+    val moduleTopWindowY = remember { mutableStateMapOf<HomeModuleId, Float>() }
+
+    LaunchedEffect(uiState.settings.homeModuleOrder) {
+        if (draggingModule == null) {
+            workingOrder = HomeModuleId.normalizeOrder(uiState.settings.homeModuleOrder)
+        }
+    }
+
+    LaunchedEffect(draggingModule) {
+        if (draggingModule == null) return@LaunchedEffect
+        while (isActive && draggingModule != null) {
+            val step = when {
+                dragWindowY < viewportTopY + edgeThresholdPx -> -14f
+                dragWindowY > viewportBottomY - edgeThresholdPx -> 14f
+                else -> 0f
+            }
+            if (step != 0f) {
+                val consumed = scrollState.scrollBy(step)
+                if (consumed != 0f) {
+                    dragOffsetY += consumed
+                }
+            }
+            delay(16L)
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         PixelSkyCanvas(
             lightPhase = lightPhase,
@@ -117,11 +175,16 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .safeDrawingPadding()
+                .onGloballyPositioned { coords ->
+                    val top = coords.positionInWindow().y
+                    viewportTopY = top
+                    viewportBottomY = top + coords.size.height
+                }
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState, enabled = draggingModule == null)
                     .padding(horizontal = 14.dp, vertical = 12.dp)
                     .widthIn(max = 560.dp)
                     .align(Alignment.TopCenter),
@@ -170,42 +233,134 @@ fun HomeScreen(
                         HomeMinutelyCard(minutely = minutely)
                     }
 
-                    HomeRpgBuffsBar(
-                        cur = curSlice,
-                        todayDaily = snapshot.daily.firstOrNull(),
-                        extras = snapshot.extras,
-                        activeBuffId = uiState.activeBuffId,
-                        onSelectBuff = { viewModel.selectRpgBuff(it) }
-                    )
+                    val hasDaily by rememberUpdatedState(snapshot.daily.isNotEmpty())
+                    val visibleModules = workingOrder.filter { it != HomeModuleId.DAILY || hasDaily }
 
-                    HomeHourlyCard(
-                        slices = snapshot.hourlySlices,
-                        tempUnit = uiState.settings.tempUnit,
-                        timeFormat = uiState.settings.timeFormat
-                    )
+                    visibleModules.forEach { moduleId ->
+                        key(moduleId) {
+                            val isDragging = draggingModule == moduleId
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .zIndex(if (isDragging) 10f else 0f)
+                                    .onSizeChanged { moduleHeights[moduleId] = it.height }
+                                    .onGloballyPositioned { coords ->
+                                        moduleTopWindowY[moduleId] = coords.positionInWindow().y
+                                    }
+                                    .graphicsLayer {
+                                        if (isDragging) {
+                                            translationY = dragOffsetY
+                                            scaleX = 1.02f
+                                            scaleY = 1.02f
+                                            alpha = 0.94f
+                                        }
+                                    }
+                                    .then(
+                                        if (isDragging) {
+                                            Modifier.border(2.dp, PixelColors.AccentGold, RectangleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .pointerInput(moduleId) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = { startOffset ->
+                                                draggingModule = moduleId
+                                                dragOffsetY = 0f
+                                                dragWindowY = (moduleTopWindowY[moduleId] ?: 0f) + startOffset.y
+                                                viewModel.haptic(HapticStyle.MEDIUM)
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffsetY += dragAmount.y
+                                                dragWindowY += dragAmount.y
 
-                    if (snapshot.daily.isNotEmpty()) {
-                        HomeDailyCard(
-                            daily = snapshot.daily,
-                            curTemp = curSlice.temp,
-                            expandedIdx = uiState.expandedDailyIdx,
-                            tempUnit = uiState.settings.tempUnit,
-                            windUnit = uiState.settings.windUnit,
-                            timeFormat = uiState.settings.timeFormat,
-                            onToggleDay = { viewModel.toggleDailyExpanded(it) }
-                        )
+                                                var curList = workingOrder.filter { it != HomeModuleId.DAILY || hasDaily }
+                                                var curIdx = curList.indexOf(moduleId)
+                                                while (curIdx in curList.indices) {
+                                                    if (curIdx < curList.lastIndex) {
+                                                        val nextId = curList[curIdx + 1]
+                                                        val nextH = (moduleHeights[nextId] ?: 0).toFloat()
+                                                        if (nextH > 0f && dragOffsetY > (nextH + spacingPx) * 0.5f) {
+                                                            val fromFull = workingOrder.indexOf(moduleId)
+                                                            val toFull = workingOrder.indexOf(nextId)
+                                                            workingOrder = HomeModuleId.moveItem(workingOrder, fromFull, toFull)
+                                                            dragOffsetY -= (nextH + spacingPx)
+                                                            viewModel.haptic(HapticStyle.LIGHT)
+                                                            curList = workingOrder.filter { it != HomeModuleId.DAILY || hasDaily }
+                                                            curIdx = curList.indexOf(moduleId)
+                                                            continue
+                                                        }
+                                                    }
+                                                    if (curIdx > 0) {
+                                                        val prevId = curList[curIdx - 1]
+                                                        val prevH = (moduleHeights[prevId] ?: 0).toFloat()
+                                                        if (prevH > 0f && dragOffsetY < -(prevH + spacingPx) * 0.5f) {
+                                                            val fromFull = workingOrder.indexOf(moduleId)
+                                                            val toFull = workingOrder.indexOf(prevId)
+                                                            workingOrder = HomeModuleId.moveItem(workingOrder, fromFull, toFull)
+                                                            dragOffsetY += (prevH + spacingPx)
+                                                            viewModel.haptic(HapticStyle.LIGHT)
+                                                            curList = workingOrder.filter { it != HomeModuleId.DAILY || hasDaily }
+                                                            curIdx = curList.indexOf(moduleId)
+                                                            continue
+                                                        }
+                                                    }
+                                                    break
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                viewModel.updateHomeModuleOrder(workingOrder)
+                                                draggingModule = null
+                                                dragOffsetY = 0f
+                                            },
+                                            onDragCancel = {
+                                                viewModel.updateHomeModuleOrder(workingOrder)
+                                                draggingModule = null
+                                                dragOffsetY = 0f
+                                            }
+                                        )
+                                    }
+                            ) {
+                                when (moduleId) {
+                                    HomeModuleId.RPG_BUFFS -> HomeRpgBuffsBar(
+                                        cur = curSlice,
+                                        todayDaily = snapshot.daily.firstOrNull(),
+                                        extras = snapshot.extras,
+                                        activeBuffId = uiState.activeBuffId,
+                                        onSelectBuff = { viewModel.selectRpgBuff(it) }
+                                    )
+
+                                    HomeModuleId.HOURLY -> HomeHourlyCard(
+                                        slices = snapshot.hourlySlices,
+                                        tempUnit = uiState.settings.tempUnit,
+                                        timeFormat = uiState.settings.timeFormat
+                                    )
+
+                                    HomeModuleId.DAILY -> HomeDailyCard(
+                                        daily = snapshot.daily,
+                                        curTemp = curSlice.temp,
+                                        expandedIdx = uiState.expandedDailyIdx,
+                                        tempUnit = uiState.settings.tempUnit,
+                                        windUnit = uiState.settings.windUnit,
+                                        timeFormat = uiState.settings.timeFormat,
+                                        onToggleDay = { viewModel.toggleDailyExpanded(it) }
+                                    )
+
+                                    HomeModuleId.ASTRO -> HomeAstroCard(
+                                        cur = curSlice,
+                                        timeFormat = uiState.settings.timeFormat
+                                    )
+
+                                    HomeModuleId.METRICS -> HomeExtendedMetricsGrid(
+                                        cur = curSlice,
+                                        extras = snapshot.extras,
+                                        settings = uiState.settings
+                                    )
+                                }
+                            }
+                        }
                     }
-
-                    HomeAstroCard(
-                        cur = curSlice,
-                        timeFormat = uiState.settings.timeFormat
-                    )
-
-                    HomeExtendedMetricsGrid(
-                        cur = curSlice,
-                        extras = snapshot.extras,
-                        settings = uiState.settings
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -312,86 +467,105 @@ private fun HomeSearchAndQuickCitiesCard(
     uiState: MainUiState,
     viewModel: MainViewModel
 ) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(uiState.homeSearchExpanded) {
+        if (uiState.homeSearchExpanded) {
+            delay(60L)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     PixelCard(contentPadding = PaddingValues(10.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                PixelInsetBox(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                ) {
+            AnimatedVisibility(visible = uiState.homeSearchExpanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PixelIcon("search", 14.dp)
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (uiState.homeSearchQuery.isEmpty()) {
-                                Text(
-                                    text = "搜索城市 / 拼音 (如 北京 / hangzhou)",
-                                    fontFamily = ZpixFont,
-                                    fontSize = 11.sp,
-                                    color = PixelColors.TextDim,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            BasicTextField(
-                                value = uiState.homeSearchQuery,
-                                onValueChange = { viewModel.onHomeSearchQueryChange(it) },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = ZpixFont,
-                                    fontSize = 12.sp,
-                                    color = PixelColors.TextMain
-                                ),
-                                cursorBrush = SolidColor(PixelColors.AccentGold),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { viewModel.submitHomeSearch() }),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-                PixelButton(
-                    onClick = { viewModel.submitHomeSearch() },
-                    compact = true,
-                    text = "搜索"
-                )
-            }
-
-            if (uiState.homeSearchResults.isNotEmpty()) {
-                PixelInsetBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(4.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        uiState.homeSearchResults.forEach { item ->
-                            val sub = listOf(item.admin1, item.country).filter { it.isNotBlank() }.joinToString(" · ")
+                        PixelInsetBox(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.selectSearchResultOnHome(item) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = item.name,
-                                    fontFamily = ZpixFont,
-                                    fontSize = 11.sp,
-                                    color = PixelColors.TextMain
-                                )
-                                if (sub.isNotEmpty()) {
-                                    Text(
-                                        text = sub,
-                                        fontFamily = ZpixFont,
-                                        fontSize = 10.sp,
-                                        color = PixelColors.TextMuted
+                                PixelIcon("search", 14.dp)
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (uiState.homeSearchQuery.isEmpty()) {
+                                        Text(
+                                            text = "搜索城市 / 拼音 (如 北京 / hangzhou)",
+                                            fontFamily = ZpixFont,
+                                            fontSize = 11.sp,
+                                            color = PixelColors.TextDim,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = uiState.homeSearchQuery,
+                                        onValueChange = { viewModel.onHomeSearchQueryChange(it) },
+                                        singleLine = true,
+                                        textStyle = TextStyle(
+                                            fontFamily = ZpixFont,
+                                            fontSize = 12.sp,
+                                            color = PixelColors.TextMain
+                                        ),
+                                        cursorBrush = SolidColor(PixelColors.AccentGold),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitHomeSearch() }),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(focusRequester)
                                     )
+                                }
+                            }
+                        }
+                        PixelButton(
+                            onClick = { viewModel.submitHomeSearch() },
+                            compact = true,
+                            text = "搜索"
+                        )
+                        PixelButton(
+                            onClick = { viewModel.closeHomeSearch() },
+                            compact = true,
+                            text = "收起"
+                        )
+                    }
+
+                    if (uiState.homeSearchResults.isNotEmpty()) {
+                        PixelInsetBox(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(4.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                uiState.homeSearchResults.forEach { item ->
+                                    val sub = listOf(item.admin1, item.country).filter { it.isNotBlank() }.joinToString(" · ")
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { viewModel.selectSearchResultOnHome(item) }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.name,
+                                            fontFamily = ZpixFont,
+                                            fontSize = 11.sp,
+                                            color = PixelColors.TextMain
+                                        )
+                                        if (sub.isNotEmpty()) {
+                                            Text(
+                                                text = sub,
+                                                fontFamily = ZpixFont,
+                                                fontSize = 10.sp,
+                                                color = PixelColors.TextMuted
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -411,64 +585,78 @@ private fun HomeSearchAndQuickCitiesCard(
             }
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                quickEntries.forEach { (idx, name, loc) ->
-                    val isCurrent = if (uiState.savedCities.isNotEmpty()) {
-                        idx == uiState.activeCityIndex &&
-                            abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
-                            abs(loc.lon - uiState.currentLocation.lon) < 0.12
-                    } else {
-                        abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
-                            abs(loc.lon - uiState.currentLocation.lon) < 0.12
-                    }
-                    val cached = viewModel.getAnyCachedSummary(loc.lat, loc.lon)
-                    val tempStr = cached?.snapshot?.current?.temperature2m?.let {
-                        WeatherFormatter.formatTemp(it, uiState.settings.tempUnit, 0, false)
-                    }
+                PixelButton(
+                    onClick = { viewModel.toggleHomeSearch() },
+                    compact = true,
+                    active = uiState.homeSearchExpanded,
+                    leadingIcon = { PixelIcon("search", 13.dp) },
+                    text = "搜索"
+                )
 
-                    Row(
-                        modifier = Modifier
-                            .background(
-                                if (isCurrent) PixelColors.ActiveBg else PixelColors.BgInset,
-                                RectangleShape
-                            )
-                            .border(
-                                2.dp,
-                                if (isCurrent) PixelColors.AccentCyan else PixelColors.BevelDark,
-                                RectangleShape
-                            )
-                            .clickable {
-                                if (uiState.savedCities.isNotEmpty()) {
-                                    viewModel.selectSavedCityAt(idx)
-                                } else {
-                                    viewModel.loadCoordinates(loc.lat, loc.lon, loc.name, loc.geo)
-                                }
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val isGpsSlot = uiState.savedCities.getOrNull(idx)?.isGps == true
-                        if (isGpsSlot) {
-                            PixelIcon("gps", 11.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickEntries.forEach { (idx, name, loc) ->
+                        val isCurrent = if (uiState.savedCities.isNotEmpty()) {
+                            idx == uiState.activeCityIndex &&
+                                abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
+                                abs(loc.lon - uiState.currentLocation.lon) < 0.12
+                        } else {
+                            abs(loc.lat - uiState.currentLocation.lat) < 0.12 &&
+                                abs(loc.lon - uiState.currentLocation.lon) < 0.12
                         }
-                        Text(
-                            text = WeatherFormatter.shortCityName(name),
-                            fontFamily = ZpixFont,
-                            fontSize = 11.sp,
-                            color = if (isCurrent) PixelColors.AccentGold else PixelColors.TextMuted
-                        )
-                        if (tempStr != null) {
+                        val cached = viewModel.getAnyCachedSummary(loc.lat, loc.lon)
+                        val tempStr = cached?.snapshot?.current?.temperature2m?.let {
+                            WeatherFormatter.formatTemp(it, uiState.settings.tempUnit, 0, false)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .background(
+                                    if (isCurrent) PixelColors.ActiveBg else PixelColors.BgInset,
+                                    RectangleShape
+                                )
+                                .border(
+                                    2.dp,
+                                    if (isCurrent) PixelColors.AccentCyan else PixelColors.BevelDark,
+                                    RectangleShape
+                                )
+                                .clickable {
+                                    if (uiState.savedCities.isNotEmpty()) {
+                                        viewModel.selectSavedCityAt(idx)
+                                    } else {
+                                        viewModel.loadCoordinates(loc.lat, loc.lon, loc.name, loc.geo)
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val isGpsSlot = uiState.savedCities.getOrNull(idx)?.isGps == true
+                            if (isGpsSlot) {
+                                PixelIcon("gps", 11.dp)
+                            }
                             Text(
-                                text = tempStr,
+                                text = WeatherFormatter.shortCityName(name),
                                 fontFamily = ZpixFont,
-                                fontSize = 10.sp,
-                                color = PixelColors.AccentCyan
+                                fontSize = 11.sp,
+                                color = if (isCurrent) PixelColors.AccentGold else PixelColors.TextMuted
                             )
+                            if (tempStr != null) {
+                                Text(
+                                    text = tempStr,
+                                    fontFamily = ZpixFont,
+                                    fontSize = 10.sp,
+                                    color = PixelColors.AccentCyan
+                                )
+                            }
                         }
                     }
                 }

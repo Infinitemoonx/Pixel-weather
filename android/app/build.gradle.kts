@@ -23,8 +23,8 @@ android {
         applicationId = "com.pixel.meteo"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "2.0.3"
+        versionCode = 7
+        versionName = "2.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

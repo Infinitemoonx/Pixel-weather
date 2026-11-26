@@ -3,6 +3,7 @@ package com.pixel.meteo
 import com.pixel.meteo.domain.calc.WeatherUtils
 import com.pixel.meteo.domain.model.BuffKind
 import com.pixel.meteo.domain.model.DailyForecastItem
+import com.pixel.meteo.domain.model.HomeModuleId
 import com.pixel.meteo.domain.model.HourlySlice
 import com.pixel.meteo.domain.model.LightPhase
 import com.pixel.meteo.domain.model.WeatherExtras
@@ -125,5 +126,49 @@ class WeatherUtilsTest {
         assertTrue(buffs.any { it.id == "uv" })
         assertTrue(buffs.any { it.id == "aqi" && it.kind == BuffKind.DEBUFF })
         assertTrue(buffs.any { it.id == "span" })
+    }
+
+    @Test
+    fun `home module order normalize and move work reliably`() {
+        assertEquals(HomeModuleId.DEFAULT_ORDER, HomeModuleId.normalizeOrder(emptyList()))
+
+        val partial = listOf(HomeModuleId.DAILY, HomeModuleId.DAILY, HomeModuleId.ASTRO)
+        assertEquals(
+            listOf(
+                HomeModuleId.DAILY,
+                HomeModuleId.ASTRO,
+                HomeModuleId.RPG_BUFFS,
+                HomeModuleId.HOURLY,
+                HomeModuleId.METRICS
+            ),
+            HomeModuleId.normalizeOrder(partial)
+        )
+
+        val movedDown = HomeModuleId.moveItem(HomeModuleId.DEFAULT_ORDER, 0, 2)
+        assertEquals(
+            listOf(
+                HomeModuleId.HOURLY,
+                HomeModuleId.DAILY,
+                HomeModuleId.RPG_BUFFS,
+                HomeModuleId.ASTRO,
+                HomeModuleId.METRICS
+            ),
+            movedDown
+        )
+
+        val movedUp = HomeModuleId.moveItem(movedDown, 4, 1)
+        assertEquals(
+            listOf(
+                HomeModuleId.HOURLY,
+                HomeModuleId.METRICS,
+                HomeModuleId.DAILY,
+                HomeModuleId.RPG_BUFFS,
+                HomeModuleId.ASTRO
+            ),
+            movedUp
+        )
+
+        assertEquals(HomeModuleId.DEFAULT_ORDER, HomeModuleId.moveItem(HomeModuleId.DEFAULT_ORDER, -1, 2))
+        assertEquals(HomeModuleId.DEFAULT_ORDER, HomeModuleId.moveItem(HomeModuleId.DEFAULT_ORDER, 0, 9))
     }
 }

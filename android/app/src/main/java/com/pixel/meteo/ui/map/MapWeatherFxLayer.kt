@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,7 +52,8 @@ private val MAP_BAYER4 = intArrayOf(
     15, 7, 13, 5
 )
 
-private const val TRAIL_CAP = 6
+private const val TRAIL_CAP = 12
+private const val MAX_WIND_PARTICLES = 240
 
 private val WIND_COLORS_NIGHT = arrayOf(
     Color(0xFF5EC2B7),
@@ -74,52 +76,64 @@ private const val COLOR_DUSK_DEEP = 0x54A84E76.toInt()
 private const val COLOR_DAWN_SOFT = 0x3EE89C4A.toInt()
 private const val COLOR_DUSK_SOFT = 0x46D96459.toInt()
 
-internal data class WindCameraTransform(
-    val zoomRatio: Double,
-    val shiftGridX: Double,
-    val shiftGridY: Double
+internal data class WindZoomProfile(
+    val cellPx: Float,
+    val speedFactor: Float,
+    val trailSteps: Int,
+    val activeCount: Int,
+    val zoomScale: Float
 )
 
-internal fun computeWindCameraTransform(
-    prevLat: Double,
-    prevLon: Double,
-    prevZoom: Double,
-    nextLat: Double,
-    nextLon: Double,
-    nextZoom: Double,
-    viewW: Double,
-    viewH: Double,
-    gridW: Int,
-    gridH: Int,
-    baseTilePx: Double
-): WindCameraTransform {
-    val zoomRatio = 2.0.pow(nextZoom - prevZoom)
-    val newWs = WebMercatorProjection.worldSize(nextZoom, baseTilePx)
-    var deltaWx = WebMercatorProjection.lonToWorldX(prevLon, newWs) - WebMercatorProjection.lonToWorldX(nextLon, newWs)
-    if (deltaWx > newWs * 0.5) deltaWx -= newWs
-    if (deltaWx < -newWs * 0.5) deltaWx += newWs
-    val deltaWy = WebMercatorProjection.latToWorldY(prevLat, newWs) - WebMercatorProjection.latToWorldY(nextLat, newWs)
-    val sx = viewW / gridW.toDouble()
-    val sy = viewH / gridH.toDouble()
-    return WindCameraTransform(
-        zoomRatio = zoomRatio,
-        shiftGridX = deltaWx / sx,
-        shiftGridY = deltaWy / sy
+internal fun computeWindZoomProfile(zoom: Double, density: Float): WindZoomProfile {
+    val clampedZ = zoom.coerceIn(2.0, 14.0)
+    val zoomScale = 2.0.pow((clampedZ - 5.0) * 0.24).toFloat()
+    val baseCellPx = (density * 1.15f).coerceAtLeast(2.0f)
+    val cellPx = (baseCellPx * zoomScale).coerceIn(1.5f, baseCellPx * 4.6f)
+    val speedFactor = 2.0.pow((clampedZ - 5.0) * 0.22).toFloat()
+    val trailSteps = (5.0 + (clampedZ - 2.0) * (7.0 / 12.0)).roundToInt().coerceIn(5, TRAIL_CAP)
+    val activeCount = (145.0 / zoomScale.toDouble().pow(1.05)).roundToInt().coerceIn(34, MAX_WIND_PARTICLES)
+    return WindZoomProfile(
+        cellPx = cellPx,
+        speedFactor = speedFactor,
+        trailSteps = trailSteps,
+        activeCount = activeCount,
+        zoomScale = zoomScale
     )
 }
 
-internal fun transformGridPoint(
-    gx: Float,
-    gy: Float,
-    gridW: Int,
-    gridH: Int,
-    transform: WindCameraTransform
-): Pair<Float, Float> {
-    val halfW = gridW * 0.5
-    val halfH = gridH * 0.5
-    val nx = ((gx - halfW) * transform.zoomRatio + halfW + transform.shiftGridX).toFloat()
-    val ny = ((gy - halfH) * transform.zoomRatio + halfH + transform.shiftGridY).toFloat()
-    return nx to ny
+internal fun worldNormToScreen(
+    wxNorm: Double,
+    wyNorm: Double,
+    centerWxPx: Double,
+    centerWyPx: Double,
+    worldSizePx: Double,
+    viewW: Double,
+    viewH: Double
+): ScreenPoint {
+    var dx = wxNorm * worldSizePx - centerWxPx
+    if (dx > worldSizePx * 0.5) dx -= worldSizePx
+    if (dx < -worldSizePx * 0.5) dx += worldSizePx
+    val dy = wyNorm * worldSizePx - centerWyPx
+    return ScreenPoint(
+        x = (viewW * 0.5 + dx).toFloat(),
+        y = (viewH * 0.5 + dy).toFloat()
+    )
+}
+
+internal fun screenToWorldNorm(
+    sx: Double,
+    sy: Double,
+    centerWxPx: Double,
+    centerWyPx: Double,
+    worldSizePx: Double,
+    viewW: Double,
+    viewH: Double
+): Pair<Double, Double> {
+    val wxPx = centerWxPx + (sx - viewW * 0.5)
+    val wyPx = (centerWyPx + (sy - viewH * 0.5)).coerceIn(0.0, worldSizePx)
+    val wxNorm = (((wxPx / worldSizePx) % 1.0) + 1.0) % 1.0
+    val wyNorm = (wyPx / worldSizePx).coerceIn(0.0, 1.0)
+    return wxNorm to wyNorm
 }
 
 private class CameraAnchor(
@@ -127,17 +141,18 @@ private class CameraAnchor(
     var lat: Double = 0.0,
     var lon: Double = 0.0,
     var zoom: Double = 0.0,
-    var gridW: Int = 0,
-    var gridH: Int = 0
+    var viewW: Int = 0,
+    var viewH: Int = 0,
+    var activeCount: Int = 0
 )
 
 private class WindParticle {
-    var x = 0f
-    var y = 0f
+    var wx = 0.0
+    var wy = 0.0
     var age = 0
     var maxAge = 60
-    val trailX = FloatArray(TRAIL_CAP)
-    val trailY = FloatArray(TRAIL_CAP)
+    val trailWx = DoubleArray(TRAIL_CAP)
+    val trailWy = DoubleArray(TRAIL_CAP)
     var trailHead = 0
     var trailLen = 0
     var tier = 0
@@ -176,15 +191,39 @@ private fun getWindTier(kmh: Double): Int = when {
     else -> 3
 }
 
-private fun resetParticle(p: WindParticle, w: Int, h: Int, rng: Random, randomAge: Boolean) {
-    p.x = rng.nextFloat() * w
-    p.y = rng.nextFloat() * h
-    p.age = if (randomAge) rng.nextInt(60) else 0
-    p.maxAge = 42 + rng.nextInt(48)
+private fun spawnParticleInViewport(
+    p: WindParticle,
+    viewW: Double,
+    viewH: Double,
+    centerWxPx: Double,
+    centerWyPx: Double,
+    worldSizePx: Double,
+    rng: Random,
+    randomAge: Boolean,
+    excludeRect: FloatArray? = null
+) {
+    var sx = rng.nextDouble() * viewW
+    var sy = rng.nextDouble() * viewH
+    if (excludeRect != null) {
+        val minX = excludeRect[0].toDouble()
+        val minY = excludeRect[1].toDouble()
+        val maxX = excludeRect[2].toDouble()
+        val maxY = excludeRect[3].toDouble()
+        for (attempt in 0 until 8) {
+            if (sx < minX || sx > maxX || sy < minY || sy > maxY) break
+            sx = rng.nextDouble() * viewW
+            sy = rng.nextDouble() * viewH
+        }
+    }
+    val (wx, wy) = screenToWorldNorm(sx, sy, centerWxPx, centerWyPx, worldSizePx, viewW, viewH)
+    p.wx = wx
+    p.wy = wy.coerceIn(0.002, 0.998)
+    p.maxAge = 46 + rng.nextInt(48)
+    p.age = if (randomAge) rng.nextInt((p.maxAge - 8).coerceAtLeast(1)) else 0
     p.trailHead = 0
     p.trailLen = 0
     p.speedFactor = 0.78f + rng.nextFloat() * 0.45f
-    p.isArrowHead = rng.nextFloat() < 0.14f
+    p.isArrowHead = rng.nextFloat() < 0.16f
 }
 
 @Composable
@@ -209,6 +248,7 @@ fun MapWeatherFxLayer(
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current.density
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
 
     val pixelScale = 3
@@ -218,11 +258,8 @@ fun MapWeatherFxLayer(
     val wfCols = ceil(gridW.toFloat() / windCellPx).toInt() + 1
     val wfRows = ceil(gridH.toFloat() / windCellPx).toInt() + 1
 
-    val particles = remember(gridW, gridH) {
-        val rng = Random(101)
-        List(140) {
-            WindParticle().also { resetParticle(it, gridW, gridH, rng, randomAge = true) }
-        }
+    val particles = remember {
+        List(MAX_WIND_PARTICLES) { WindParticle() }
     }
     val drops = remember(gridW, gridH) {
         val rng = Random(202)
@@ -251,82 +288,123 @@ fun MapWeatherFxLayer(
 
     val cameraAnchor = remember { CameraAnchor() }
     val cameraRng = remember { Random(404) }
-    remember(centerLat, centerLon, zoom, viewSize, gridW, gridH, baseTilePx) {
+    remember(centerLat, centerLon, zoom, viewSize, baseTilePx, density) {
         if (viewSize.width > 0 && viewSize.height > 0) {
-            if (!cameraAnchor.initialized || cameraAnchor.gridW != gridW || cameraAnchor.gridH != gridH) {
+            val viewW = viewSize.width.toDouble()
+            val viewH = viewSize.height.toDouble()
+            val ws = WebMercatorProjection.worldSize(zoom, baseTilePx)
+            val centerWx = WebMercatorProjection.lonToWorldX(centerLon, ws)
+            val centerWy = WebMercatorProjection.latToWorldY(centerLat, ws)
+            val profile = computeWindZoomProfile(zoom, density)
+            val marginPx = max(24f, profile.cellPx * 6f)
+
+            if (!cameraAnchor.initialized) {
+                for (i in 0 until MAX_WIND_PARTICLES) {
+                    spawnParticleInViewport(
+                        p = particles[i],
+                        viewW = viewW,
+                        viewH = viewH,
+                        centerWxPx = centerWx,
+                        centerWyPx = centerWy,
+                        worldSizePx = ws,
+                        rng = cameraRng,
+                        randomAge = true
+                    )
+                }
                 cameraAnchor.initialized = true
                 cameraAnchor.lat = centerLat
                 cameraAnchor.lon = centerLon
                 cameraAnchor.zoom = zoom
-                cameraAnchor.gridW = gridW
-                cameraAnchor.gridH = gridH
-            } else if (centerLat != cameraAnchor.lat || centerLon != cameraAnchor.lon || zoom != cameraAnchor.zoom) {
-                val transform = computeWindCameraTransform(
-                    prevLat = cameraAnchor.lat,
-                    prevLon = cameraAnchor.lon,
-                    prevZoom = cameraAnchor.zoom,
-                    nextLat = centerLat,
-                    nextLon = centerLon,
-                    nextZoom = zoom,
-                    viewW = viewSize.width.toDouble(),
-                    viewH = viewSize.height.toDouble(),
-                    gridW = gridW,
-                    gridH = gridH,
-                    baseTilePx = baseTilePx
-                )
-                val zoomDelta = abs(zoom - cameraAnchor.zoom)
-                val largeJump = zoomDelta > 1.5 ||
-                    abs(transform.shiftGridX) > gridW * 0.8 ||
-                    abs(transform.shiftGridY) > gridH * 0.8
-                val areaRatio = if (transform.zoomRatio < 1.0) {
-                    (transform.zoomRatio * transform.zoomRatio).coerceIn(0.0, 1.0)
-                } else {
-                    1.0
-                }
-                val (minX, minY) = transformGridPoint(0f, 0f, gridW, gridH, transform)
-                val (maxX, maxY) = transformGridPoint(gridW.toFloat(), gridH.toFloat(), gridW, gridH, transform)
-
-                for (p in particles) {
-                    if (largeJump) {
-                        resetParticle(p, gridW, gridH, cameraRng, randomAge = true)
-                    } else if (transform.zoomRatio < 1.0 && cameraRng.nextDouble() > areaRatio) {
-                        var rx = cameraRng.nextFloat() * gridW
-                        var ry = cameraRng.nextFloat() * gridH
-                        for (attempt in 0 until 8) {
-                            if (rx < minX || rx > maxX || ry < minY || ry > maxY) break
-                            rx = cameraRng.nextFloat() * gridW
-                            ry = cameraRng.nextFloat() * gridH
-                        }
-                        p.x = rx
-                        p.y = ry
-                        p.age = cameraRng.nextInt(40)
-                        p.maxAge = 42 + cameraRng.nextInt(48)
-                        p.trailHead = 0
-                        p.trailLen = 0
-                        p.speedFactor = 0.78f + cameraRng.nextFloat() * 0.45f
-                        p.isArrowHead = cameraRng.nextFloat() < 0.14f
-                    } else {
-                        val (nx, ny) = transformGridPoint(p.x, p.y, gridW, gridH, transform)
-                        p.x = nx
-                        p.y = ny
-                        if (p.x < -10f || p.x > gridW + 10f || p.y < -10f || p.y > gridH + 10f) {
-                            resetParticle(p, gridW, gridH, cameraRng, randomAge = true)
-                        } else if (zoomDelta >= 0.45) {
-                            p.trailHead = 0
-                            p.trailLen = 0
-                        } else if (p.trailLen > 0) {
-                            val start = (p.trailHead - p.trailLen + TRAIL_CAP) % TRAIL_CAP
-                            for (j in 0 until p.trailLen) {
-                                val idx = (start + j) % TRAIL_CAP
-                                val (tx, ty) = transformGridPoint(
-                                    p.trailX[idx],
-                                    p.trailY[idx],
-                                    gridW,
-                                    gridH,
-                                    transform
+                cameraAnchor.viewW = viewSize.width
+                cameraAnchor.viewH = viewSize.height
+                cameraAnchor.activeCount = profile.activeCount
+            } else if (
+                centerLat != cameraAnchor.lat ||
+                centerLon != cameraAnchor.lon ||
+                zoom != cameraAnchor.zoom ||
+                viewSize.width != cameraAnchor.viewW ||
+                viewSize.height != cameraAnchor.viewH
+            ) {
+                val zoomRatio = 2.0.pow(zoom - cameraAnchor.zoom)
+                if (zoomRatio < 1.0) {
+                    val prevWs = WebMercatorProjection.worldSize(cameraAnchor.zoom, baseTilePx)
+                    val prevCx = WebMercatorProjection.lonToWorldX(cameraAnchor.lon, prevWs)
+                    val prevCy = WebMercatorProjection.latToWorldY(cameraAnchor.lat, prevWs)
+                    val prevW = cameraAnchor.viewW.toDouble()
+                    val prevH = cameraAnchor.viewH.toDouble()
+                    val (tlWx, tlWy) = screenToWorldNorm(0.0, 0.0, prevCx, prevCy, prevWs, prevW, prevH)
+                    val (brWx, brWy) = screenToWorldNorm(prevW, prevH, prevCx, prevCy, prevWs, prevW, prevH)
+                    val tlScr = worldNormToScreen(tlWx, tlWy, centerWx, centerWy, ws, viewW, viewH)
+                    val brScr = worldNormToScreen(brWx, brWy, centerWx, centerWy, ws, viewW, viewH)
+                    val excludeRect = floatArrayOf(
+                        min(tlScr.x, brScr.x),
+                        min(tlScr.y, brScr.y),
+                        max(tlScr.x, brScr.x),
+                        max(tlScr.y, brScr.y)
+                    )
+                    val areaRatio = (zoomRatio * zoomRatio).coerceIn(0.0, 1.0)
+                    for (i in 0 until profile.activeCount) {
+                        val p = particles[i]
+                        if (i >= cameraAnchor.activeCount) {
+                            spawnParticleInViewport(
+                                p = p,
+                                viewW = viewW,
+                                viewH = viewH,
+                                centerWxPx = centerWx,
+                                centerWyPx = centerWy,
+                                worldSizePx = ws,
+                                rng = cameraRng,
+                                randomAge = true,
+                                excludeRect = excludeRect
+                            )
+                        } else {
+                            val sp = worldNormToScreen(p.wx, p.wy, centerWx, centerWy, ws, viewW, viewH)
+                            val outOfBounds = sp.x < -marginPx || sp.x > viewW + marginPx ||
+                                sp.y < -marginPx || sp.y > viewH + marginPx
+                            if (outOfBounds || cameraRng.nextDouble() > areaRatio) {
+                                spawnParticleInViewport(
+                                    p = p,
+                                    viewW = viewW,
+                                    viewH = viewH,
+                                    centerWxPx = centerWx,
+                                    centerWyPx = centerWy,
+                                    worldSizePx = ws,
+                                    rng = cameraRng,
+                                    randomAge = false,
+                                    excludeRect = excludeRect
                                 )
-                                p.trailX[idx] = tx
-                                p.trailY[idx] = ty
+                            }
+                        }
+                    }
+                } else {
+                    for (i in 0 until profile.activeCount) {
+                        val p = particles[i]
+                        if (i >= cameraAnchor.activeCount) {
+                            spawnParticleInViewport(
+                                p = p,
+                                viewW = viewW,
+                                viewH = viewH,
+                                centerWxPx = centerWx,
+                                centerWyPx = centerWy,
+                                worldSizePx = ws,
+                                rng = cameraRng,
+                                randomAge = true
+                            )
+                        } else {
+                            val sp = worldNormToScreen(p.wx, p.wy, centerWx, centerWy, ws, viewW, viewH)
+                            if (sp.x < -marginPx || sp.x > viewW + marginPx ||
+                                sp.y < -marginPx || sp.y > viewH + marginPx
+                            ) {
+                                spawnParticleInViewport(
+                                    p = p,
+                                    viewW = viewW,
+                                    viewH = viewH,
+                                    centerWxPx = centerWx,
+                                    centerWyPx = centerWy,
+                                    worldSizePx = ws,
+                                    rng = cameraRng,
+                                    randomAge = false
+                                )
                             }
                         }
                     }
@@ -334,8 +412,9 @@ fun MapWeatherFxLayer(
                 cameraAnchor.lat = centerLat
                 cameraAnchor.lon = centerLon
                 cameraAnchor.zoom = zoom
-                cameraAnchor.gridW = gridW
-                cameraAnchor.gridH = gridH
+                cameraAnchor.viewW = viewSize.width
+                cameraAnchor.viewH = viewSize.height
+                cameraAnchor.activeCount = profile.activeCount
             }
         }
         Unit
@@ -506,6 +585,11 @@ fun MapWeatherFxLayer(
         uField to vField
     }
 
+    val latestCenterLat by rememberUpdatedState(centerLat)
+    val latestCenterLon by rememberUpdatedState(centerLon)
+    val latestZoom by rememberUpdatedState(zoom)
+    val latestViewSize by rememberUpdatedState(viewSize)
+    val latestDensity by rememberUpdatedState(density)
     val latestWindField by rememberUpdatedState(screenWindField)
     val latestLayers by rememberUpdatedState(layers)
     val latestPrecipKind by rememberUpdatedState(precipKind)
@@ -513,10 +597,12 @@ fun MapWeatherFxLayer(
     val latestWindSpeed by rememberUpdatedState(windSpeed)
     val latestWindDirDeg by rememberUpdatedState(windDirDeg)
 
-    fun sampleWind(x: Float, y: Float): Triple<Float, Float, Double> {
+    fun sampleWindScreen(sx: Float, sy: Float, viewW: Double, viewH: Double): Triple<Float, Float, Double> {
         val (uArr, vArr) = latestWindField
-        val fx = (x / windCellPx).coerceIn(0f, (wfCols - 1.001f).coerceAtLeast(0f))
-        val fy = (y / windCellPx).coerceIn(0f, (wfRows - 1.001f).coerceAtLeast(0f))
+        val stepX = (windCellPx * viewW / gridW.toDouble()).toFloat().coerceAtLeast(1f)
+        val stepY = (windCellPx * viewH / gridH.toDouble()).toFloat().coerceAtLeast(1f)
+        val fx = (sx / stepX).coerceIn(0f, (wfCols - 1.001f).coerceAtLeast(0f))
+        val fy = (sy / stepY).coerceIn(0f, (wfRows - 1.001f).coerceAtLeast(0f))
         val c0 = floor(fx).toInt()
         val r0 = floor(fy).toInt()
         val c1 = min(wfCols - 1, c0 + 1)
@@ -565,22 +651,51 @@ fun MapWeatherFxLayer(
                 val curPrecipIntensity = latestPrecipIntensity
                 val curWindSpeed = latestWindSpeed
                 val curWindDirDeg = latestWindDirDeg
+                val curViewSize = latestViewSize
 
-                if (curLayers.wind) {
-                    for (p in particles) {
+                if (curLayers.wind && curViewSize.width > 0 && curViewSize.height > 0) {
+                    val viewW = curViewSize.width.toDouble()
+                    val viewH = curViewSize.height.toDouble()
+                    val curZoom = latestZoom
+                    val curDensity = latestDensity
+                    val ws = WebMercatorProjection.worldSize(curZoom, baseTilePx)
+                    val centerWx = WebMercatorProjection.lonToWorldX(latestCenterLon, ws)
+                    val centerWy = WebMercatorProjection.latToWorldY(latestCenterLat, ws)
+                    val profile = computeWindZoomProfile(curZoom, curDensity)
+                    val marginPx = max(24f, profile.cellPx * 6f)
+                    val densityScale = (curDensity / 3f).coerceIn(0.6f, 1.8f)
+
+                    for (i in 0 until profile.activeCount) {
+                        val p = particles[i]
                         p.age++
-                        if (p.age > p.maxAge || p.x < -10f || p.x > gridW + 10f || p.y < -10f || p.y > gridH + 10f) {
-                            resetParticle(p, gridW, gridH, rng, randomAge = false)
+                        val sp = worldNormToScreen(p.wx, p.wy, centerWx, centerWy, ws, viewW, viewH)
+                        if (
+                            p.age > p.maxAge ||
+                            sp.x < -marginPx || sp.x > viewW + marginPx ||
+                            sp.y < -marginPx || sp.y > viewH + marginPx ||
+                            p.wy <= 0.002 || p.wy >= 0.998
+                        ) {
+                            spawnParticleInViewport(
+                                p = p,
+                                viewW = viewW,
+                                viewH = viewH,
+                                centerWxPx = centerWx,
+                                centerWyPx = centerWy,
+                                worldSizePx = ws,
+                                rng = rng,
+                                randomAge = false
+                            )
                             continue
                         }
-                        val (u1, v1, spd1) = sampleWind(p.x, p.y)
-                        val pxSpd1 = (8.0 + spd1 * 1.55).coerceIn(12.0, 115.0)
+
+                        val (u1, v1, spd1) = sampleWindScreen(sp.x, sp.y, viewW, viewH)
+                        val pxSpd1 = (24.0 + spd1 * 4.65).coerceIn(36.0, 345.0) * densityScale * profile.speedFactor
                         val scale1 = ((pxSpd1 / max(0.05, spd1)) * p.speedFactor).toFloat()
                         val vx1 = u1 * scale1
                         val vy1 = -v1 * scale1
 
-                        val (u2, v2, spd2) = sampleWind(p.x + vx1 * dt * 0.5f, p.y + vy1 * dt * 0.5f)
-                        val pxSpd2 = (8.0 + spd2 * 1.55).coerceIn(12.0, 115.0)
+                        val (u2, v2, spd2) = sampleWindScreen(sp.x + vx1 * dt * 0.5f, sp.y + vy1 * dt * 0.5f, viewW, viewH)
+                        val pxSpd2 = (24.0 + spd2 * 4.65).coerceIn(36.0, 345.0) * densityScale * profile.speedFactor
                         val scale2 = ((pxSpd2 / max(0.05, spd2)) * p.speedFactor).toFloat()
                         val vx2 = u2 * scale2
                         val vy2 = -v2 * scale2
@@ -588,12 +703,12 @@ fun MapWeatherFxLayer(
                         p.vx = vx2
                         p.vy = vy2
                         p.tier = getWindTier(spd2)
-                        p.trailX[p.trailHead] = p.x
-                        p.trailY[p.trailHead] = p.y
+                        p.trailWx[p.trailHead] = p.wx
+                        p.trailWy[p.trailHead] = p.wy
                         p.trailHead = (p.trailHead + 1) % TRAIL_CAP
                         if (p.trailLen < TRAIL_CAP) p.trailLen++
-                        p.x += vx2 * dt
-                        p.y += vy2 * dt
+                        p.wx = (((p.wx + (vx2 * dt) / ws) % 1.0) + 1.0) % 1.0
+                        p.wy = (p.wy + (vy2 * dt) / ws).coerceIn(0.001, 0.999)
                     }
                 }
 
@@ -687,60 +802,116 @@ fun MapWeatherFxLayer(
 
         if (!active || fpsMode == FpsMode.STATIC) return@Canvas
 
-        // 2) 风场粒子流线
-        if (layers.wind) {
+        // 2) 风场粒子流线（随地图缩放平滑同步坐标与像素尺寸）
+        if (layers.wind && size.width > 0f && size.height > 0f) {
+            val viewW = size.width.toDouble()
+            val viewH = size.height.toDouble()
+            val ws = WebMercatorProjection.worldSize(zoom, baseTilePx)
+            val centerWx = WebMercatorProjection.lonToWorldX(centerLon, ws)
+            val centerWy = WebMercatorProjection.latToWorldY(centerLat, ws)
+            val profile = computeWindZoomProfile(zoom, density)
+            val cellPx = profile.cellPx
+            val cellSize = Size(cellPx, cellPx)
+            val shadowOff = max(1f, cellPx * 0.35f)
+            val maxSteps = profile.trailSteps
+            val maxTrailPx = cellPx * (maxSteps * 2.4f)
+
             val isDayBright = !layers.light || daylight > 0.45
             val palette = if (isDayBright) WIND_COLORS_DAY else WIND_COLORS_NIGHT
             val trailBaseAlpha = if (isDayBright) 0.88f else 0.75f
+            val shadowColorBase = Color(0x6B090C14)
 
-            if (isDayBright) {
-                val shadowColor = Color(0x6B090C14)
-                for (p in particles) {
-                    val len = p.trailLen
-                    if (len > 0) {
-                        val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
-                        for (j in 0 until len) {
-                            val idx = (start + j) % TRAIL_CAP
-                            drawRect(
-                                shadowColor,
-                                Offset((p.trailX[idx].roundToInt() + 1) * sx, (p.trailY[idx].roundToInt() + 1) * sy),
-                                Size(sx, sy)
-                            )
-                        }
-                    }
-                    drawRect(shadowColor, Offset((p.x.roundToInt() + 1) * sx, (p.y.roundToInt() + 1) * sy), Size(sx, sy))
+            for (i in 0 until profile.activeCount) {
+                val p = particles[i]
+                val headPt = worldNormToScreen(p.wx, p.wy, centerWx, centerWy, ws, viewW, viewH)
+                if (headPt.x < -cellPx * 8f || headPt.x > size.width + cellPx * 8f ||
+                    headPt.y < -cellPx * 8f || headPt.y > size.height + cellPx * 8f
+                ) {
+                    continue
                 }
-            }
 
-            for (p in particles) {
-                val len = p.trailLen
+                val fadeIn = (p.age / 6f).coerceIn(0.25f, 1f)
+                val fadeOut = ((p.maxAge - p.age) / 8f).coerceIn(0f, 1f)
+                val lifeFade = min(fadeIn, fadeOut)
+                if (lifeFade <= 0.02f) continue
+
                 val col = palette[p.tier]
-                if (len > 0) {
-                    val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
-                    for (j in 0 until len) {
-                        val idx = (start + j) % TRAIL_CAP
-                        val alpha = (((j + 1).toFloat() / (len + 1)) * trailBaseAlpha).coerceIn(0f, 1f)
-                        drawRect(
-                            col.copy(alpha = alpha),
-                            Offset(p.trailX[idx].roundToInt() * sx, p.trailY[idx].roundToInt() * sy),
-                            Size(sx, sy)
-                        )
+                val hc = (headPt.x / cellPx).roundToInt()
+                val hr = (headPt.y / cellPx).roundToInt()
+
+                val stepsToDraw = min(p.trailLen, maxSteps)
+                if (stepsToDraw > 0) {
+                    var prevX = headPt.x
+                    var prevY = headPt.y
+                    var prevC = hc
+                    var prevR = hr
+                    var accumDist = 0f
+
+                    for (step in 0 until stepsToDraw) {
+                        val idx = (p.trailHead - 1 - step + TRAIL_CAP * 2) % TRAIL_CAP
+                        val tp = worldNormToScreen(p.trailWx[idx], p.trailWy[idx], centerWx, centerWy, ws, viewW, viewH)
+                        val segDist = hypot(tp.x - prevX, tp.y - prevY)
+                        if (segDist > cellPx * 28f || accumDist + segDist > maxTrailPx) break
+                        accumDist += segDist
+
+                        val pc = (tp.x / cellPx).roundToInt()
+                        val pr = (tp.y / cellPx).roundToInt()
+                        val interpSteps = max(abs(pc - prevC), abs(pr - prevR)).coerceAtLeast(1)
+                        val startK = if (step == 0) 1 else 0
+                        for (k in startK..interpSteps) {
+                            val t = k.toFloat() / interpSteps
+                            val cc = (prevC + (pc - prevC) * t).roundToInt()
+                            val cr = (prevR + (pr - prevR) * t).roundToInt()
+                            val progress = (step + t) / (stepsToDraw + 1f)
+                            val alpha = ((1f - progress) * trailBaseAlpha * lifeFade).coerceIn(0f, 1f)
+                            val cellX = cc * cellPx
+                            val cellY = cr * cellPx
+                            if (isDayBright) {
+                                drawRect(
+                                    shadowColorBase.copy(alpha = (0.42f * lifeFade).coerceIn(0f, 1f)),
+                                    Offset(cellX + shadowOff, cellY + shadowOff),
+                                    cellSize
+                                )
+                            }
+                            drawRect(col.copy(alpha = alpha), Offset(cellX, cellY), cellSize)
+                        }
+                        prevX = tp.x
+                        prevY = tp.y
+                        prevC = pc
+                        prevR = pr
                     }
                 }
-                if (p.isArrowHead && len >= 2) {
+
+                if (p.isArrowHead && stepsToDraw >= 2 && (p.vx != 0f || p.vy != 0f)) {
                     val angle = atan2(p.vy.toDouble(), p.vx.toDouble())
-                    val hx = p.x.roundToInt()
-                    val hy = p.y.roundToInt()
                     val backX = (-cos(angle) * 2.0).roundToInt()
                     val backY = (-sin(angle) * 2.0).roundToInt()
                     val perpX = (-sin(angle)).roundToInt()
                     val perpY = cos(angle).roundToInt()
-                    val arrowCol = col.copy(alpha = 0.92f)
-                    drawRect(arrowCol, Offset((hx + backX + perpX) * sx, (hy + backY + perpY) * sy), Size(sx, sy))
-                    drawRect(arrowCol, Offset((hx + backX - perpX) * sx, (hy + backY - perpY) * sy), Size(sx, sy))
+                    val arrowCol = col.copy(alpha = (0.92f * lifeFade).coerceIn(0f, 1f))
+                    drawRect(arrowCol, Offset((hc + backX + perpX) * cellPx, (hr + backY + perpY) * cellPx), cellSize)
+                    drawRect(arrowCol, Offset((hc + backX - perpX) * cellPx, (hr + backY - perpY) * cellPx), cellSize)
+                    if (zoom >= 8.5) {
+                        val wingBackX = (-cos(angle) * 3.0).roundToInt()
+                        val wingBackY = (-sin(angle) * 3.0).roundToInt()
+                        val wingPerpX = (-sin(angle) * 2.0).roundToInt()
+                        val wingPerpY = (cos(angle) * 2.0).roundToInt()
+                        drawRect(arrowCol, Offset((hc + wingBackX + wingPerpX) * cellPx, (hr + wingBackY + wingPerpY) * cellPx), cellSize)
+                        drawRect(arrowCol, Offset((hc + wingBackX - wingPerpX) * cellPx, (hr + wingBackY - wingPerpY) * cellPx), cellSize)
+                    }
                 }
-                val headCol = if (isDayBright) Color(0xF2FFFFFF) else Color(0xF2F4F1DE)
-                drawRect(headCol, Offset(p.x.roundToInt() * sx, p.y.roundToInt() * sy), Size(sx, sy))
+
+                if (isDayBright) {
+                    drawRect(
+                        shadowColorBase.copy(alpha = (0.42f * lifeFade).coerceIn(0f, 1f)),
+                        Offset(hc * cellPx + shadowOff, hr * cellPx + shadowOff),
+                        cellSize
+                    )
+                }
+                val headCol = (if (isDayBright) Color(0xF2FFFFFF) else Color(0xF2F4F1DE)).let {
+                    it.copy(alpha = (it.alpha * lifeFade).coerceIn(0f, 1f))
+                }
+                drawRect(headCol, Offset(hc * cellPx, hr * cellPx), cellSize)
             }
         }
 

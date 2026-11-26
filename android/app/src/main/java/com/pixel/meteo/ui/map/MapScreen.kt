@@ -1,5 +1,6 @@
 package com.pixel.meteo.ui.map
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -47,6 +48,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -91,6 +94,7 @@ import com.pixel.meteo.domain.model.WindUnit
 import com.pixel.meteo.ui.AppScreen
 import com.pixel.meteo.ui.MainUiState
 import com.pixel.meteo.ui.MainViewModel
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.ln
@@ -472,6 +476,14 @@ private fun MapTopHud(
     activePrecipKind: PrecipKind,
     activePhase: LightPhase
 ) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(uiState.mapSearchExpanded) {
+        if (uiState.mapSearchExpanded) {
+            delay(60L)
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // 顶部搜索与主控条
         PixelCard(contentPadding = PaddingValues(6.dp), shadowOffset = 4.dp) {
@@ -487,38 +499,14 @@ private fun MapTopHud(
                         leadingIcon = { PixelIcon("home-icon", 13.dp) },
                         text = "主页"
                     )
-                    PixelInsetBox(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            PixelIcon("search", 13.dp)
-                            Box(modifier = Modifier.weight(1f)) {
-                                if (uiState.mapSearchQuery.isEmpty()) {
-                                    Text(
-                                        text = "搜索全球城市...",
-                                        fontFamily = ZpixFont,
-                                        fontSize = 11.sp,
-                                        color = PixelColors.TextDim,
-                                        maxLines = 1
-                                    )
-                                }
-                                BasicTextField(
-                                    value = uiState.mapSearchQuery,
-                                    onValueChange = { viewModel.onMapSearchQueryChange(it) },
-                                    singleLine = true,
-                                    textStyle = TextStyle(fontFamily = ZpixFont, fontSize = 11.sp, color = PixelColors.TextMain),
-                                    cursorBrush = SolidColor(PixelColors.AccentGold),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = { viewModel.submitMapSearch() }),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
+                    PixelButton(
+                        onClick = { viewModel.toggleMapSearch() },
+                        compact = true,
+                        active = uiState.mapSearchExpanded,
+                        leadingIcon = { PixelIcon("search", 13.dp) },
+                        text = "搜索"
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
                     PixelButton(
                         onClick = { viewModel.resetMapToDefault() },
                         compact = true,
@@ -531,24 +519,79 @@ private fun MapTopHud(
                     )
                 }
 
-                if (uiState.mapSearchResults.isNotEmpty()) {
-                    PixelInsetBox(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            uiState.mapSearchResults.forEach { item ->
+                AnimatedVisibility(visible = uiState.mapSearchExpanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PixelInsetBox(
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { viewModel.selectMapSearchResult(item) }
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text(item.name, fontFamily = ZpixFont, fontSize = 11.sp, color = PixelColors.TextMain)
-                                    Text(
-                                        listOf(item.admin1, item.country).filter { it.isNotEmpty() }.joinToString(" · "),
-                                        fontFamily = ZpixFont,
-                                        fontSize = 10.sp,
-                                        color = PixelColors.TextMuted
-                                    )
+                                    PixelIcon("search", 13.dp)
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        if (uiState.mapSearchQuery.isEmpty()) {
+                                            Text(
+                                                text = "搜索全球城市...",
+                                                fontFamily = ZpixFont,
+                                                fontSize = 11.sp,
+                                                color = PixelColors.TextDim,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = uiState.mapSearchQuery,
+                                            onValueChange = { viewModel.onMapSearchQueryChange(it) },
+                                            singleLine = true,
+                                            textStyle = TextStyle(fontFamily = ZpixFont, fontSize = 11.sp, color = PixelColors.TextMain),
+                                            cursorBrush = SolidColor(PixelColors.AccentGold),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                            keyboardActions = KeyboardActions(onSearch = { viewModel.submitMapSearch() }),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .focusRequester(focusRequester)
+                                        )
+                                    }
+                                }
+                            }
+                            PixelButton(
+                                onClick = { viewModel.submitMapSearch() },
+                                compact = true,
+                                text = "搜索"
+                            )
+                            PixelButton(
+                                onClick = { viewModel.closeMapSearch() },
+                                compact = true,
+                                text = "收起"
+                            )
+                        }
+
+                        if (uiState.mapSearchResults.isNotEmpty()) {
+                            PixelInsetBox(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(4.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    uiState.mapSearchResults.forEach { item ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { viewModel.selectMapSearchResult(item) }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(item.name, fontFamily = ZpixFont, fontSize = 11.sp, color = PixelColors.TextMain)
+                                            Text(
+                                                listOf(item.admin1, item.country).filter { it.isNotEmpty() }.joinToString(" · "),
+                                                fontFamily = ZpixFont,
+                                                fontSize = 10.sp,
+                                                color = PixelColors.TextMuted
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

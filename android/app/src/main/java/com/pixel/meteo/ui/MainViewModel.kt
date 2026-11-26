@@ -29,6 +29,7 @@ import com.pixel.meteo.domain.model.CitySearchResult
 import com.pixel.meteo.domain.model.CityTempSummary
 import com.pixel.meteo.domain.model.DataSource
 import com.pixel.meteo.domain.model.GeoInfo
+import com.pixel.meteo.domain.model.HomeModuleId
 import com.pixel.meteo.domain.model.MapLayerState
 import com.pixel.meteo.domain.model.MapLayerType
 import com.pixel.meteo.domain.model.SavedCity
@@ -77,6 +78,7 @@ data class MainUiState(
     val expandedAlert: Boolean = false,
     val activeBuffId: String? = null,
     val expandedDailyIdx: Int? = null,
+    val homeSearchExpanded: Boolean = false,
     val homeSearchQuery: String = "",
     val homeSearchResults: List<CitySearchResult> = emptyList(),
     val settingsHomeQuery: String = "",
@@ -95,6 +97,7 @@ data class MainUiState(
     val selectedHourIdx: Int = 0,
     val isPlayingTimeline: Boolean = false,
     val mapDockExpanded: Boolean = true,
+    val mapSearchExpanded: Boolean = false,
     val mapSearchQuery: String = "",
     val mapSearchResults: List<CitySearchResult> = emptyList(),
     val activeWindGrid: WindGrid? = null,
@@ -185,14 +188,22 @@ class MainViewModel(
             _uiState.update {
                 it.copy(
                     prevScreen = cur,
-                    currentScreen = AppScreen.SETTINGS
+                    currentScreen = AppScreen.SETTINGS,
+                    homeSearchExpanded = false,
+                    mapSearchExpanded = false
                 )
             }
             ensureWidgetPreviewWeather()
             return
         }
 
-        _uiState.update { it.copy(currentScreen = screen) }
+        _uiState.update {
+            it.copy(
+                currentScreen = screen,
+                homeSearchExpanded = false,
+                mapSearchExpanded = false
+            )
+        }
         if (screen == AppScreen.MAP) {
             val mapLoc = _uiState.value.mapLocation
             val needFetch = forceReloadOnReturn ||
@@ -363,6 +374,7 @@ class MainViewModel(
         }
         _uiState.update {
             it.copy(
+                homeSearchExpanded = false,
                 homeSearchQuery = "",
                 homeSearchResults = emptyList()
             )
@@ -569,6 +581,46 @@ class MainViewModel(
         sfx(SfxType.CLICK)
         _uiState.update {
             it.copy(expandedDailyIdx = if (it.expandedDailyIdx == idx) null else idx)
+        }
+    }
+
+    fun updateHomeModuleOrder(newOrder: List<HomeModuleId>) {
+        val normalized = HomeModuleId.normalizeOrder(newOrder)
+        val curSettings = _uiState.value.settings
+        if (curSettings.homeModuleOrder == normalized) return
+        val next = curSettings.copy(homeModuleOrder = normalized)
+        repo.prefsStore.saveSettings(next)
+        _uiState.update { it.copy(settings = next) }
+    }
+
+    fun toggleHomeSearch() {
+        haptic(HapticStyle.LIGHT)
+        sfx(SfxType.CLICK)
+        val opening = !_uiState.value.homeSearchExpanded
+        if (!opening) {
+            homeSearchJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    homeSearchExpanded = false,
+                    homeSearchQuery = "",
+                    homeSearchResults = emptyList()
+                )
+            }
+        } else {
+            _uiState.update { it.copy(homeSearchExpanded = true) }
+        }
+    }
+
+    fun closeHomeSearch() {
+        homeSearchJob?.cancel()
+        if (_uiState.value.homeSearchExpanded || _uiState.value.homeSearchQuery.isNotEmpty() || _uiState.value.homeSearchResults.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    homeSearchExpanded = false,
+                    homeSearchQuery = "",
+                    homeSearchResults = emptyList()
+                )
+            }
         }
     }
 
@@ -800,12 +852,16 @@ class MainViewModel(
         haptic(HapticStyle.LIGHT)
         sfx(SfxType.SWITCH)
         val def = _uiState.value.settings.mapDefaultCity
+        mapSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 mapLocation = def,
                 mapCenterLat = def.lat,
                 mapCenterLon = def.lon,
-                mapZoom = (def.zoom ?: 5).toDouble()
+                mapZoom = (def.zoom ?: 5).toDouble(),
+                mapSearchExpanded = false,
+                mapSearchQuery = "",
+                mapSearchResults = emptyList()
             )
         }
         loadCoordinates(def.lat, def.lon, def.name, def.geo)
@@ -865,7 +921,7 @@ class MainViewModel(
                     }
                 }
             }
-            if (st.mapLayers.wind && st.settings.dataSource == DataSource.OPENMETEO) {
+            if (st.mapLayers.wind) {
                 val grid = runCatching {
                     repo.fetchWindGrid(
                         latMin = bounds.south.coerceAtLeast(-80.0),
@@ -877,9 +933,15 @@ class MainViewModel(
                 }.getOrNull()
                 if (grid != null) {
                     _uiState.update { it.copy(activeWindGrid = grid) }
+                } else {
+                    val curGrid = _uiState.value.activeWindGrid
+                    if (curGrid != null &&
+                        (curGrid.latMax < bounds.south || curGrid.latMin > bounds.north ||
+                            curGrid.lonMax < bounds.west || curGrid.lonMin > bounds.east)
+                    ) {
+                        _uiState.update { it.copy(activeWindGrid = null) }
+                    }
                 }
-            } else if (st.settings.dataSource != DataSource.OPENMETEO && st.activeWindGrid != null) {
-                _uiState.update { it.copy(activeWindGrid = null) }
             }
         }
     }
@@ -951,6 +1013,37 @@ class MainViewModel(
         _uiState.update { it.copy(mapDockExpanded = !it.mapDockExpanded) }
     }
 
+    fun toggleMapSearch() {
+        haptic(HapticStyle.LIGHT)
+        sfx(SfxType.CLICK)
+        val opening = !_uiState.value.mapSearchExpanded
+        if (!opening) {
+            mapSearchJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    mapSearchExpanded = false,
+                    mapSearchQuery = "",
+                    mapSearchResults = emptyList()
+                )
+            }
+        } else {
+            _uiState.update { it.copy(mapSearchExpanded = true) }
+        }
+    }
+
+    fun closeMapSearch() {
+        mapSearchJob?.cancel()
+        if (_uiState.value.mapSearchExpanded || _uiState.value.mapSearchQuery.isNotEmpty() || _uiState.value.mapSearchResults.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    mapSearchExpanded = false,
+                    mapSearchQuery = "",
+                    mapSearchResults = emptyList()
+                )
+            }
+        }
+    }
+
     fun onMapSearchQueryChange(query: String) {
         _uiState.update { it.copy(mapSearchQuery = query) }
         mapSearchJob?.cancel()
@@ -995,6 +1088,7 @@ class MainViewModel(
         }
         _uiState.update {
             it.copy(
+                mapSearchExpanded = false,
                 mapSearchQuery = "",
                 mapSearchResults = emptyList(),
                 mapLocation = CityLocation(displayName, item.latitude, item.longitude, zoom = 9, geo = geo),

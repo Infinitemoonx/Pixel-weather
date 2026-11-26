@@ -159,6 +159,40 @@ data class SavedCity(
 )
 
 @Serializable
+enum class HomeModuleId(val code: String) {
+    @SerialName("rpg_buffs") RPG_BUFFS("rpg_buffs"),
+    @SerialName("hourly") HOURLY("hourly"),
+    @SerialName("daily") DAILY("daily"),
+    @SerialName("astro") ASTRO("astro"),
+    @SerialName("metrics") METRICS("metrics");
+
+    companion object {
+        val DEFAULT_ORDER: List<HomeModuleId> = listOf(RPG_BUFFS, HOURLY, DAILY, ASTRO, METRICS)
+
+        fun normalizeOrder(order: List<HomeModuleId>): List<HomeModuleId> {
+            val result = ArrayList<HomeModuleId>(DEFAULT_ORDER.size)
+            for (item in order) {
+                if (item !in result) result += item
+            }
+            for (item in DEFAULT_ORDER) {
+                if (item !in result) result += item
+            }
+            return result
+        }
+
+        fun moveItem(order: List<HomeModuleId>, fromIndex: Int, toIndex: Int): List<HomeModuleId> {
+            if (fromIndex == toIndex || fromIndex !in order.indices || toIndex !in order.indices) {
+                return order
+            }
+            val copy = order.toMutableList()
+            val item = copy.removeAt(fromIndex)
+            copy.add(toIndex, item)
+            return copy
+        }
+    }
+}
+
+@Serializable
 data class UserSettings(
     val homeDefaultCity: CityLocation = CityLocation("北京市", 39.9042, 116.4074),
     val mapDefaultCity: CityLocation = CityLocation("北京市", 39.9042, 116.4074, zoom = 5),
@@ -177,7 +211,8 @@ data class UserSettings(
     val notifOngoing: Boolean = false,
     val notifAlerts: Boolean = true,
     val notifRain: Boolean = false,
-    val notifBriefing: Boolean = false
+    val notifBriefing: Boolean = false,
+    val homeModuleOrder: List<HomeModuleId> = HomeModuleId.DEFAULT_ORDER
 )
 
 @Serializable
