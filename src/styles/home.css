@@ -1,0 +1,900 @@
+/* =========================================================================
+   双模式切换容器 & iOS 风格像素主界面（含多城市/预警/短临/RPG/天文/扩展指标）
+   ========================================================================= */
+body[data-mode="home"] #map-mode-root,
+body[data-mode="home"] #settings-mode-root {
+  display: none;
+}
+
+body[data-mode="map"] #home-mode-root,
+body[data-mode="map"] #settings-mode-root {
+  display: none;
+}
+
+body[data-mode="settings"] #home-mode-root,
+body[data-mode="settings"] #map-mode-root {
+  display: none;
+}
+
+#home-mode-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  overflow: hidden;
+  background: #121c38;
+}
+
+#sky-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.home-scroll {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(14px + env(safe-area-inset-top)) 14px
+    calc(32px + env(safe-area-inset-bottom));
+}
+
+.home-container {
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-container.is-pulling,
+.home-container.is-swiping {
+  will-change: transform;
+}
+
+.ios-pixel-card {
+  background-color: rgba(20, 26, 44, 0.8);
+  background-image: repeating-conic-gradient(
+    rgba(9, 12, 22, 0.24) 0% 25%,
+    transparent 0% 50%
+  );
+  background-size: 4px 4px;
+  border: 2px solid var(--bevel-light);
+  box-shadow:
+    0 -3px 0 0 var(--border-outline),
+    0 3px 0 0 var(--border-outline),
+    -3px 0 0 0 var(--border-outline),
+    3px 0 0 0 var(--border-outline),
+    inset -2px -2px 0 0 rgba(10, 13, 22, 0.78),
+    inset 2px 2px 0 0 rgba(164, 186, 232, 0.16),
+    6px 6px 0 0 rgba(9, 12, 20, 0.72);
+}
+
+/* 顶部导航栏 */
+.home-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.home-brand-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.home-brand-title {
+  font-size: 13px;
+  color: var(--accent-gold);
+  text-shadow: 2px 2px 0 var(--border-outline);
+  letter-spacing: 1px;
+}
+
+.home-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 搜索与快捷城市标签 */
+.home-search-card {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.home-search-form {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.home-quick-cities {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.quick-city-btn {
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  color: var(--text-muted);
+  background: rgba(19, 24, 38, 0.85);
+  border: 2px solid var(--bevel-dark);
+  padding: 4px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quick-city-btn:hover {
+  color: var(--text-main);
+  border-color: var(--accent-cyan);
+}
+
+.quick-city-btn.is-active {
+  color: var(--accent-gold);
+  background: #27444a;
+  border-color: var(--accent-cyan);
+}
+
+.quick-city-temp {
+  color: var(--accent-cyan);
+  font-size: 9px;
+}
+
+/* Hero 实况区 & 收藏/切城页码指示 */
+.home-hero {
+  padding: 12px 12px 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-shadow: 2px 2px 0 rgba(9, 12, 20, 0.9);
+}
+
+.hero-city-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.hero-city {
+  font-size: 18px;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+.hero-star-btn {
+  background: rgba(16, 21, 36, 0.72);
+  border: 2px solid var(--bevel-light);
+  padding: 3px 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 2px 2px 0 var(--border-outline);
+}
+
+.hero-star-btn.is-saved {
+  border-color: var(--accent-gold);
+  background: rgba(45, 38, 22, 0.85);
+}
+
+.home-city-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pager-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 1px solid var(--border-outline);
+  background: rgba(154, 168, 199, 0.42);
+  cursor: pointer;
+}
+
+.pager-dot.is-gps {
+  width: 10px;
+  height: 10px;
+  background: rgba(94, 194, 183, 0.45);
+}
+
+.pager-dot.is-active {
+  width: 16px;
+  background: var(--accent-gold);
+  border-color: var(--border-outline);
+}
+
+.hero-temp-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 2px 0;
+}
+
+.hero-temp {
+  font-size: 46px;
+  line-height: 1;
+  color: var(--text-main);
+}
+
+.hero-desc {
+  font-size: 12px;
+  color: var(--accent-gold);
+}
+
+.hero-range {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+.hero-sun {
+  font-size: 9px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+/* 气象预警横幅 */
+.home-alert-banner {
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  background: rgba(66, 32, 38, 0.88);
+  border: 2px solid var(--accent-coral);
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    4px 4px 0 0 rgba(9, 12, 20, 0.78);
+}
+
+.home-alert-banner[data-level="orange"] {
+  background: rgba(66, 40, 22, 0.9);
+  border-color: #e89c4a;
+}
+
+.home-alert-banner[data-level="yellow"] {
+  background: rgba(58, 50, 22, 0.9);
+  border-color: var(--accent-gold);
+}
+
+.home-alert-banner[data-level="blue"] {
+  background: rgba(24, 42, 70, 0.9);
+  border-color: var(--accent-blue);
+}
+
+.alert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alert-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #fff3d6;
+}
+
+.alert-toggle-hint {
+  font-size: 8px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.alert-detail {
+  font-size: 9px;
+  color: var(--text-main);
+  line-height: 1.55;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(244, 241, 222, 0.28);
+  display: none;
+}
+
+.home-alert-banner.is-expanded .alert-detail {
+  display: block;
+}
+
+/* 通用卡片头部 */
+.ios-card-section {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ios-card-header {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  padding-bottom: 6px;
+  border-bottom: 2px solid rgba(68, 85, 125, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 未来 2 小时短临降水卡片 */
+.minutely-summary {
+  font-size: 10px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+.minutely-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+  height: 60px;
+  padding: 8px 6px 4px;
+  background: rgba(12, 16, 28, 0.72);
+  border: 2px solid var(--bevel-dark);
+}
+
+.minutely-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.minutely-bar {
+  width: 100%;
+  min-height: 3px;
+  background: var(--accent-blue);
+  border-top: 2px solid #9ec3f5;
+}
+
+.minutely-bar.is-heavy {
+  background: var(--accent-violet);
+  border-top-color: #dfd0f7;
+}
+
+.minutely-label {
+  font-size: 8px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+/* RPG 生活指数 Buff / Debuff 栏 */
+.rpg-buffs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rpg-buff-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: var(--text-main);
+  background: rgba(16, 22, 38, 0.85);
+  border: 2px solid var(--bevel-light);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rpg-buff-chip[data-kind="buff"] {
+  border-color: var(--accent-green);
+  color: #dff7dc;
+}
+
+.rpg-buff-chip[data-kind="debuff"] {
+  border-color: var(--accent-coral);
+  background: rgba(52, 24, 30, 0.85);
+  color: #ffdcd9;
+}
+
+.rpg-buff-chip[data-kind="warn"] {
+  border-color: var(--accent-gold);
+  background: rgba(48, 39, 18, 0.85);
+  color: #fff0c2;
+}
+
+.rpg-buff-chip.is-selected {
+  outline: 2px solid var(--accent-cyan);
+  background: #233352;
+}
+
+.rpg-buff-detail {
+  padding: 8px 10px;
+  font-size: 9.5px;
+  color: var(--text-main);
+  line-height: 1.5;
+  background: rgba(12, 16, 28, 0.82);
+  border: 2px solid var(--bevel-dark);
+}
+
+/* 24 小时横向滚动条 */
+.ios-hourly-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ios-hour-item {
+  flex: 0 0 60px;
+  padding: 6px 4px;
+  background: rgba(16, 21, 36, 0.68);
+  border: 2px solid var(--bevel-dark);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.ios-hour-item.is-now {
+  border-color: var(--accent-gold);
+  background: rgba(39, 52, 82, 0.78);
+}
+
+.ios-hour-time {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.ios-hour-item.is-now .ios-hour-time {
+  color: var(--accent-gold);
+}
+
+.ios-hour-temp {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+/* 未来 7 日纵向列表与可点击展开详情 */
+.ios-daily-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ios-day-wrap {
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 21, 36, 0.56);
+  border: 2px solid rgba(17, 21, 34, 0.85);
+}
+
+.ios-day-wrap.is-today {
+  border-color: var(--accent-cyan);
+  background: rgba(25, 36, 60, 0.72);
+}
+
+.ios-day-wrap.is-expanded {
+  border-color: var(--accent-gold);
+}
+
+.ios-day-row {
+  display: grid;
+  grid-template-columns: 46px 26px 34px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.ios-day-name {
+  font-size: 10px;
+  color: var(--text-main);
+}
+
+.ios-day-lo {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  text-align: right;
+}
+
+.ios-day-hi {
+  font-size: 10px;
+  color: var(--accent-gold);
+  text-align: left;
+}
+
+.ios-temp-track {
+  position: relative;
+  height: 10px;
+  background: #0d1220;
+  border: 2px solid var(--border-outline);
+}
+
+.ios-temp-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #5ec2b7 0%, #84d97c 45%, #f2c14e 100%);
+  border-left: 1px solid #f4f1de;
+  border-right: 1px solid #f4f1de;
+}
+
+.ios-temp-now-dot {
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 10px;
+  background: #ffffff;
+  border: 1px solid #090c14;
+  transform: translateX(-50%);
+  z-index: 2;
+}
+
+.ios-day-detail {
+  padding: 8px 10px;
+  border-top: 2px solid rgba(68, 85, 125, 0.45);
+  background: rgba(11, 15, 26, 0.72);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.ios-day-detail-item strong {
+  color: var(--text-main);
+  font-weight: normal;
+}
+
+/* 太阳轨道 & 月相天象卡 */
+.astro-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.astro-panel {
+  padding: 8px 10px;
+  background: rgba(12, 16, 28, 0.68);
+  border: 2px solid var(--bevel-dark);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.astro-sun-svg-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.astro-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+.astro-moon-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.astro-moon-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.astro-moon-name {
+  font-size: 11px;
+  color: var(--accent-gold);
+}
+
+.astro-moon-sub {
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+/* 2×4 气象指标网格 */
+.ios-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ios-metric-card {
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  min-height: 108px;
+}
+
+.ios-metric-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.ios-metric-val {
+  font-size: 19px;
+  color: var(--text-main);
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ios-metric-sub {
+  font-size: 8.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.humidity-bar {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  height: 8px;
+}
+
+.humidity-seg {
+  background: #121624;
+  border: 1px solid var(--border-outline);
+}
+
+.humidity-seg.is-filled {
+  background: var(--accent-cyan);
+}
+
+.aqi-bar {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 2px;
+  height: 8px;
+}
+
+.aqi-seg {
+  background: #121624;
+  border: 1px solid var(--border-outline);
+  opacity: 0.35;
+}
+
+.aqi-seg.is-active {
+  opacity: 1;
+}
+
+.uv-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  height: 8px;
+}
+
+.uv-seg {
+  background: #121624;
+  border: 1px solid var(--border-outline);
+}
+
+.uv-seg.is-filled {
+  background: var(--accent-gold);
+}
+
+/* 下滑刷新控件 */
+.home-pulldown-refresh {
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 12px;
+  border: 0 solid var(--bevel-light);
+  text-align: center;
+  background: rgba(16, 21, 36, 0.82);
+  color: var(--text-muted);
+  font-size: 10px;
+  transition: opacity 0.12s steps(2), border-color 0.12s steps(2),
+    color 0.12s steps(2), background-color 0.12s steps(2);
+}
+
+.home-pulldown-refresh.is-pulling,
+.home-pulldown-refresh.is-ready,
+.home-pulldown-refresh.is-loading,
+.home-pulldown-refresh.is-done {
+  height: auto;
+  min-height: 40px;
+  opacity: 1;
+  padding: 9px 12px;
+  margin-bottom: 2px;
+  border-width: 2px;
+  border-style: dashed;
+}
+
+.home-pulldown-refresh.is-ready {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: rgba(39, 52, 82, 0.88);
+}
+
+.home-pulldown-refresh.is-loading {
+  border-style: solid;
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+}
+
+.home-pulldown-refresh.is-done {
+  border-style: solid;
+  border-color: var(--accent-green);
+  color: var(--accent-green);
+}
+
+.pulldown-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.pulldown-arrow {
+  display: inline-block;
+  transition: transform 0.12s steps(2);
+}
+
+.home-pulldown-refresh.is-ready .pulldown-arrow {
+  transform: translateY(2px);
+}
+
+/* 全屏多城市管理弹窗 */
+.city-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2300;
+  background: rgba(8, 10, 18, 0.86);
+  display: none;
+  overflow-y: auto;
+  padding: calc(14px + env(safe-area-inset-top)) 14px
+    calc(28px + env(safe-area-inset-bottom));
+}
+
+.city-modal-backdrop.is-open {
+  display: block;
+}
+
+.city-modal-panel {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.city-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--bevel-dark);
+}
+
+.city-modal-title {
+  font-size: 13px;
+  color: var(--accent-gold);
+}
+
+.city-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saved-city-card {
+  padding: 10px;
+  background: rgba(14, 19, 34, 0.92);
+  border: 2px solid var(--bevel-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.saved-city-card.is-current {
+  border-color: var(--accent-gold);
+  background: #1f2b45;
+}
+
+.saved-city-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.saved-city-name {
+  font-size: 12px;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.saved-city-tag {
+  font-size: 8px;
+  padding: 1px 4px;
+  background: #233c42;
+  color: var(--accent-cyan);
+  border: 1px solid var(--accent-cyan);
+}
+
+.saved-city-sub {
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+.saved-city-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.saved-city-temp {
+  font-size: 18px;
+  color: var(--accent-gold);
+}
+
+@media (max-width: 540px) {
+  .astro-grid {
+    grid-template-columns: 1fr;
+  }
+  .ios-metric-val {
+    font-size: 17px;
+  }
+}

@@ -1,0 +1,501 @@
+/* =========================================================================
+   设置页面 & 桌面天气小组件家族预览、主题、通知与性能设置样式
+   ========================================================================= */
+#settings-mode-root {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  overflow: hidden;
+  background-color: #101628;
+  background-image: repeating-conic-gradient(
+    rgba(9, 12, 22, 0.35) 0% 25%,
+    rgba(22, 30, 52, 0.35) 0% 50%
+  );
+  background-size: 8px 8px;
+}
+
+.settings-scroll {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(14px + env(safe-area-inset-top)) 14px
+    calc(36px + env(safe-area-inset-bottom));
+}
+
+.settings-container {
+  max-width: 580px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.settings-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--accent-gold);
+  text-shadow: 2px 2px 0 var(--border-outline);
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: rgba(14, 19, 34, 0.72);
+  border: 2px solid var(--bevel-dark);
+}
+
+.settings-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-label {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+.settings-hint {
+  font-size: 9px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.settings-city-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: relative;
+}
+
+.settings-city-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 9px;
+  font-size: 10px;
+  color: var(--accent-gold);
+}
+
+.settings-city-coords {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.settings-city-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.settings-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.settings-segmented .pixel-btn {
+  flex: 1 1 auto;
+  min-width: 72px;
+  font-size: 10px;
+  padding: 7px 8px;
+}
+
+.settings-toggle-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--bg-inset);
+  border: 2px solid var(--bevel-dark);
+}
+
+.settings-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-toggle-title {
+  font-size: 10px;
+  color: var(--text-main);
+}
+
+.settings-toggle-sub {
+  font-size: 8.5px;
+  color: var(--text-muted);
+}
+
+/* 桌面小组件家族与主题预览 */
+.widget-spec-badge {
+  font-size: 9px;
+  color: var(--accent-cyan);
+  padding: 3px 6px;
+  background: var(--bg-inset);
+  border: 2px solid var(--bevel-dark);
+  align-self: flex-start;
+}
+
+.widget-preview-stage {
+  padding: 10px;
+  background: repeating-conic-gradient(
+    rgba(28, 36, 58, 0.45) 0% 25%,
+    rgba(16, 22, 38, 0.45) 0% 50%
+  );
+  background-size: 12px 12px;
+  border: 2px solid var(--bevel-dark);
+  display: flex;
+  justify-content: center;
+}
+
+.widget-preview-frame {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  background: #1e2436;
+  border: 2px solid var(--bevel-light);
+  box-shadow:
+    0 -3px 0 0 var(--border-outline),
+    0 3px 0 0 var(--border-outline),
+    -3px 0 0 0 var(--border-outline),
+    3px 0 0 0 var(--border-outline),
+    inset -2px -2px 0 0 var(--bevel-dark),
+    inset 2px 2px 0 0 rgba(122, 146, 199, 0.2),
+    5px 5px 0 0 var(--shadow-hard);
+  min-height: 92px;
+}
+
+.widget-preview-frame[data-widget-theme="translucent"] {
+  background: rgba(30, 36, 54, 0.62);
+}
+
+.widget-preview-frame[data-widget-theme="clear"] {
+  background: rgba(16, 22, 36, 0.34);
+  border-color: rgba(154, 168, 199, 0.55);
+}
+
+.widget-preview-frame[data-widget-theme="gameboy"] {
+  background: #16261e;
+  border-color: #5ec2b7;
+  box-shadow:
+    0 -3px 0 0 #09120e,
+    0 3px 0 0 #09120e,
+    -3px 0 0 0 #09120e,
+    3px 0 0 0 #09120e,
+    inset -2px -2px 0 0 #0c1712,
+    5px 5px 0 0 rgba(9, 12, 20, 0.85);
+}
+
+.widget-preview-compact {
+  width: 184px;
+  min-height: 154px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wc-city {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wc-temp {
+  font-size: 24px;
+  color: var(--accent-gold);
+}
+
+.wc-foot {
+  font-size: 9px;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+}
+
+.widget-preview-forecast {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.wf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid rgba(68, 85, 125, 0.45);
+}
+
+.wf-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.wf-days-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wf-day-col {
+  padding: 5px 3px;
+  background: rgba(12, 16, 28, 0.58);
+  border: 1px solid var(--bevel-dark);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 8.5px;
+}
+
+.wp-left {
+  flex: 1.15;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.wp-time-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.wp-time {
+  font-size: 28px;
+  line-height: 1.05;
+  color: var(--text-main);
+  letter-spacing: 1px;
+}
+
+.wp-ampm {
+  font-size: 10px;
+  color: var(--accent-gold);
+}
+
+.wp-date {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp-divider {
+  width: 2px;
+  align-self: stretch;
+  min-height: 60px;
+  background: var(--bevel-light);
+  flex-shrink: 0;
+}
+
+.wp-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.wp-weather-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wp-weather-icon {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wp-weather-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wp-temp {
+  font-size: 17px;
+  line-height: 1.1;
+  color: var(--accent-gold);
+}
+
+.wp-desc {
+  font-size: 10px;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wp-city-range {
+  font-size: 9px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wp-refresh-glyph {
+  font-size: 10px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.widget-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.widget-actions-row .pixel-btn {
+  flex: 1 1 180px;
+}
+
+.settings-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2500;
+  padding: 8px 14px;
+  font-size: 10px;
+  color: var(--accent-gold);
+  border-color: var(--accent-cyan);
+  display: none;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+
+.settings-toast.is-open {
+  display: block;
+}
+
+.settings-qweather-box {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.settings-field-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-field-label {
+  font-size: 9px;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 4px;
+}
+
+.settings-input {
+  width: 100%;
+  padding: 7px 9px;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  color: var(--text-main);
+  outline: none;
+}
+
+.settings-input::placeholder {
+  color: var(--text-dim);
+}
+
+@media (max-width: 640px) {
+  .settings-scroll {
+    padding: calc(10px + env(safe-area-inset-top)) 10px
+      calc(28px + env(safe-area-inset-bottom));
+  }
+  .settings-topbar {
+    padding: 6px 8px;
+  }
+  .settings-segmented .pixel-btn {
+    min-width: 60px;
+    font-size: 9px;
+    padding: 6px 7px;
+  }
+  .widget-preview-frame {
+    padding: 10px;
+    gap: 8px;
+  }
+  .wp-time {
+    font-size: 22px;
+  }
+  .wp-temp {
+    font-size: 15px;
+  }
+  .wp-date,
+  .wp-desc {
+    font-size: 9px;
+  }
+}

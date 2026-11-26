@@ -1,0 +1,772 @@
+/* =========================================================================
+   地图模式：全屏 Leaflet 像素滤镜、Canvas 粒子层、HUD 与底部 RPG 面板
+   ========================================================================= */
+#map {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1;
+  background: #101624;
+  cursor: crosshair;
+}
+
+#map .leaflet-tile-pane {
+  filter: var(--map-filter);
+  transition: filter 0.35s steps(4);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+#map .leaflet-tile {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.leaflet-top.leaflet-left {
+  top: 76px;
+  left: 16px;
+}
+
+.leaflet-control-zoom {
+  border: none !important;
+  box-shadow: none !important;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 !important;
+}
+
+.leaflet-control-zoom a {
+  width: 30px !important;
+  height: 30px !important;
+  line-height: 26px !important;
+  font-family: var(--font-pixel) !important;
+  font-size: 14px !important;
+  color: var(--text-main) !important;
+  background: var(--bg-panel) !important;
+  border: 2px solid var(--bevel-light) !important;
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    inset -2px -2px 0 0 var(--bevel-dark),
+    3px 3px 0 0 var(--shadow-hard) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background: #323e5c !important;
+  color: var(--accent-gold) !important;
+  border-color: var(--accent-cyan) !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(19, 24, 38, 0.85) !important;
+  color: var(--text-dim) !important;
+  font-family: var(--font-pixel) !important;
+  font-size: 8px !important;
+  padding: 2px 6px !important;
+  border-top: 2px solid var(--border-outline);
+  border-left: 2px solid var(--border-outline);
+}
+
+.leaflet-control-attribution a {
+  color: var(--text-muted) !important;
+}
+
+#weather-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 450;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* 自定义像素图钉与城市温度标签 */
+.pixel-pin-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.pixel-pin-tag {
+  margin-bottom: 4px;
+  padding: 2px 6px;
+  background: var(--bg-panel);
+  color: var(--accent-gold);
+  border: 2px solid var(--accent-gold);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  white-space: nowrap;
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    3px 3px 0 0 var(--shadow-hard);
+}
+
+.pixel-pin-sprite {
+  width: 24px;
+  height: 28px;
+  animation: pinBounce 1.2s steps(2) infinite;
+}
+
+@keyframes pinBounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.city-temp-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.city-temp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border: 2px solid var(--bevel-light);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  line-height: 1.1;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    3px 3px 0 0 var(--shadow-hard);
+}
+
+.city-temp-badge:hover {
+  border-color: var(--accent-gold);
+  background: #2f3b59;
+  z-index: 999;
+}
+
+.city-temp-badge .ct-name {
+  color: var(--text-muted);
+  font-size: 9px;
+}
+
+.city-temp-badge .ct-val {
+  font-weight: bold;
+}
+
+/* 顶部悬浮控制区 */
+.hud-top-left {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 1020;
+  width: min(440px, calc(100vw - 32px));
+}
+
+.search-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 6px;
+}
+
+.hud-top-right {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 1010;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+}
+
+.layer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.layer-led {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: var(--text-dim);
+  border: 1px solid var(--border-outline);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.pixel-btn.is-active .layer-led {
+  background: var(--accent-green);
+  box-shadow: 0 0 0 1px #1e4d2b;
+}
+
+.layer-legend {
+  padding: 5px 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.legend-wind-speed {
+  color: var(--accent-gold);
+  white-space: nowrap;
+}
+
+.legend-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.legend-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 8px;
+  color: var(--text-dim);
+}
+
+.legend-swatch {
+  width: 10px;
+  height: 8px;
+  border: 1px solid var(--border-outline);
+}
+
+.precip-status-badge {
+  color: var(--accent-cyan);
+  border-left: 2px solid var(--bevel-dark);
+  padding-left: 8px;
+}
+
+.light-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-gold);
+  border-left: 2px solid var(--bevel-dark);
+  padding-left: 8px;
+}
+
+/* 底部 RPG 对话框式天气面板 */
+.rpg-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(1140px, calc(100vw - 24px));
+  z-index: 1000;
+}
+
+.rpg-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.rpg-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  background: #161c2c;
+  border-bottom: 2px solid var(--bevel-dark);
+}
+
+.rpg-title-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rpg-cursor {
+  color: var(--accent-gold);
+  animation: blinkCursor 1s steps(2) infinite;
+}
+
+@keyframes blinkCursor {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.2;
+  }
+}
+
+.rpg-sys-name {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.rpg-coords {
+  font-size: 9px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rpg-title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rpg-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rpg-panel.is-collapsed .rpg-body {
+  display: none;
+}
+
+.rpg-top-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.15fr) minmax(300px, 1.35fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.current-card {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.current-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.location-name {
+  font-size: 13px;
+  color: var(--text-main);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.time-badge {
+  font-size: 9px;
+  padding: 3px 6px;
+  background: #1b362d;
+  color: var(--accent-green);
+  border: 2px solid var(--accent-green);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.time-badge.is-forecast {
+  background: #2b2945;
+  color: var(--accent-gold);
+  border-color: var(--accent-gold);
+}
+
+.time-badge[data-light-phase="dawn"] {
+  border-color: #e89c4a;
+  color: #f6c486;
+}
+
+.time-badge[data-light-phase="dusk"] {
+  border-color: #d96459;
+  color: #f3a69e;
+}
+
+.time-badge[data-light-phase="night"] {
+  background: #171e38;
+  border-color: #7c93d6;
+  color: #c5d4ff;
+}
+
+.current-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.current-icon-box {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-panel);
+  border: 2px solid var(--bevel-light);
+  flex-shrink: 0;
+}
+
+.current-temp-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.current-temp {
+  font-size: 24px;
+  line-height: 1.1;
+  color: var(--accent-gold);
+}
+
+.current-desc {
+  font-size: 11px;
+  color: var(--text-main);
+}
+
+.rpg-stats-grid {
+  display: grid;
+  grid-template-columns: 0.9fr 0.78fr 1.28fr 1.04fr;
+  gap: 6px;
+}
+
+.stat-cell {
+  background: var(--bg-panel);
+  border: 2px solid var(--bevel-dark);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.stat-label {
+  font-size: 8px;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 9.5px;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.wind-vane-wrap {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.25s steps(8);
+}
+
+.timeline-card {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.timeline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-title {
+  font-size: 10px;
+  color: var(--accent-cyan);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.timeline-summary {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.hourly-bars {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 2px;
+  height: 42px;
+  align-items: end;
+  padding: 4px 4px 2px;
+  background: var(--bg-panel);
+  border: 2px solid var(--bevel-dark);
+}
+
+.hour-bar-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.hour-bar-fill {
+  width: 100%;
+  min-height: 4px;
+  background: var(--accent-cyan);
+  border-top: 2px solid #b3ece4;
+}
+
+.hour-bar-col.is-selected .hour-bar-fill {
+  background: var(--accent-gold);
+  border-top-color: #fff3c4;
+}
+
+.hour-bar-light {
+  width: 100%;
+  height: 4px;
+  flex-shrink: 0;
+  background: #3c4e8a;
+}
+
+.hour-bar-light[data-light="day"] {
+  background: #f2c14e;
+}
+
+.hour-bar-light[data-light="dawn"] {
+  background: #e89c4a;
+}
+
+.hour-bar-light[data-light="dusk"] {
+  background: #d96459;
+}
+
+.hour-bar-light[data-light="night"] {
+  background: #3c4e8a;
+}
+
+.hour-bar-col.is-selected .hour-bar-light {
+  outline: 1px solid #f4f1de;
+}
+
+.pixel-slider-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+input[type="range"].pixel-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  background: var(--bg-panel);
+  border: 2px solid var(--bevel-dark);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].pixel-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  background: var(--accent-gold);
+  border: 2px solid var(--border-outline);
+  box-shadow:
+    inset -2px -2px 0 0 #b88924,
+    inset 2px 2px 0 0 #fff1b8;
+  cursor: ew-resize;
+}
+
+input[type="range"].pixel-slider::-moz-range-thumb {
+  width: 16px;
+  height: 22px;
+  background: var(--accent-gold);
+  border: 2px solid var(--border-outline);
+  box-shadow:
+    inset -2px -2px 0 0 #b88924,
+    inset 2px 2px 0 0 #fff1b8;
+  cursor: ew-resize;
+}
+
+.timeline-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8px;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
+.daily-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.day-card {
+  background: var(--bg-inset);
+  border: 2px solid var(--bevel-dark);
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  box-shadow:
+    inset 2px 2px 0 0 #070910,
+    inset -2px -2px 0 0 #2b3550;
+}
+
+.day-card.is-today {
+  border-color: var(--accent-cyan);
+  background: #172133;
+}
+
+.day-label {
+  font-size: 9px;
+  color: var(--text-main);
+}
+
+.day-date {
+  font-size: 8px;
+  color: var(--text-dim);
+}
+
+.day-icon {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.day-temps {
+  font-size: 9px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.temp-hi {
+  color: var(--accent-gold);
+}
+
+.temp-lo {
+  color: var(--accent-cyan);
+}
+
+.day-range-track {
+  width: 100%;
+  height: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-outline);
+  position: relative;
+}
+
+.day-range-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent-gold);
+}
+
+.day-rain {
+  font-size: 8px;
+  color: var(--accent-blue);
+}
+
+@media (max-width: 960px) {
+  .rpg-top-grid {
+    grid-template-columns: 1fr;
+  }
+  .rpg-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .daily-grid {
+    overflow-x: auto;
+    grid-template-columns: repeat(7, minmax(96px, 1fr));
+    padding-bottom: 4px;
+  }
+  .hud-top-right {
+    top: 72px;
+    right: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hud-top-left {
+    top: calc(10px + env(safe-area-inset-top));
+    left: 10px;
+    width: calc(100vw - 20px);
+  }
+  .search-bar {
+    gap: 4px;
+    padding: 5px;
+  }
+  .search-bar .pixel-btn {
+    font-size: 10px;
+    padding: 6px 7px;
+  }
+  .hud-top-right {
+    top: calc(68px + env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .layer-bar {
+    width: 100%;
+    gap: 5px;
+    padding: 5px;
+  }
+  .layer-bar .pixel-btn {
+    font-size: 10px;
+    padding: 5px 7px;
+  }
+  .layer-legend {
+    width: 100%;
+    font-size: 8px;
+    gap: 6px;
+  }
+  .leaflet-top.leaflet-left {
+    top: calc(192px + env(safe-area-inset-top));
+    left: 10px;
+  }
+  .rpg-dock {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    width: calc(100vw - 16px);
+  }
+  .rpg-body {
+    max-height: 44vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rpg-sys-name {
+    display: none;
+  }
+}

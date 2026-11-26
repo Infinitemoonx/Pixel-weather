@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">像素天气</string>
+    <string name="title_activity_main">像素天气</string>
+    <string name="package_name">com.pixel.meteo</string>
+    <string name="custom_url_scheme">com.pixel.meteo</string>
+    <string name="widget_weather_clock_name">像素天气时钟 (长条)</string>
+    <string name="widget_weather_clock_desc">16-bit 像素风横向长条天气时钟（适配 4×7 桌面，默认 4×2 格，支持缩放），显示实时时间、日期、星期与天气</string>
+    <string name="widget_weather_compact_name">像素实况方块 (2×2)</string>
+    <string name="widget_weather_compact_desc">16-bit 极简 2×2 像素天气实况卡片，显示城市、天气图标、当前温度与今日温差</string>
+    <string name="widget_weather_forecast_name">像素 5 日趋势 (4×2)</string>
+    <string name="widget_weather_forecast_desc">16-bit 未来 5 天天气预报趋势小组件，一眼查看每日像素图标与高低气温</string>
+</resources>

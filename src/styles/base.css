@@ -1,0 +1,268 @@
+/* =========================================================================
+   1. 像素字体声明 (Zpix 中文像素字体 + Press Start 2P 英文像素字体)
+   ========================================================================= */
+@font-face {
+  font-family: "Zpix";
+  src: url("https://cdn.jsdelivr.net/gh/hellodigua/cdn@HEAD/fonts/zpix.woff2")
+      format("woff2"),
+    url("https://cdn.jsdelivr.net/gh/hellodigua/cdn@HEAD/fonts/zpix.ttf")
+      format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* =========================================================================
+   2. 16-bit 低饱和高对比度像素配色变量 (可在此集中微调配色)
+   ========================================================================= */
+:root {
+  --font-pixel: "Press Start 2P", "Zpix", "DotGothic16", "SimSun",
+    "Courier New", monospace;
+
+  --bg-canvas: #0b0e17;
+  --bg-panel: #1e2436;
+  --bg-panel-alt: #273047;
+  --bg-inset: #131826;
+  --border-outline: #090c14;
+  --bevel-light: #44557d;
+  --bevel-dark: #111522;
+  --shadow-hard: rgba(9, 12, 20, 0.88);
+
+  --text-main: #f4f1de;
+  --text-muted: #9aa8c7;
+  --text-dim: #6c7a9c;
+
+  --accent-gold: #f2c14e;
+  --accent-cyan: #5ec2b7;
+  --accent-green: #84d97c;
+  --accent-blue: #5b8fd9;
+  --accent-coral: #e06c65;
+  --accent-violet: #a77bd6;
+
+  --map-filter: brightness(0.92) contrast(1.12) saturate(0.74) sepia(0.08);
+}
+
+/* =========================================================================
+   2b. 时间段光照联动滤镜预设（由 body[data-light-phase] 驱动）
+   ========================================================================= */
+body[data-light-phase="day"] {
+  --map-filter: brightness(0.92) contrast(1.12) saturate(0.74) sepia(0.08);
+}
+
+body[data-light-phase="day"].is-overcast {
+  --map-filter: brightness(0.76) contrast(1.14) saturate(0.54) sepia(0.06);
+}
+
+body[data-light-phase="dawn"] {
+  --map-filter: brightness(0.74) contrast(1.16) saturate(0.78) sepia(0.28)
+    hue-rotate(-10deg);
+}
+
+body[data-light-phase="dusk"] {
+  --map-filter: brightness(0.62) contrast(1.18) saturate(0.84) sepia(0.36)
+    hue-rotate(-24deg);
+}
+
+body[data-light-phase="night"] {
+  --map-filter: brightness(0.34) contrast(1.28) saturate(0.68)
+    hue-rotate(14deg);
+}
+
+body.light-off {
+  --map-filter: brightness(0.74) contrast(1.14) saturate(0.64);
+}
+
+/* =========================================================================
+   3. 全局重置：严格禁止圆角与模糊效果
+   ========================================================================= */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  font-smooth: never;
+  user-select: none;
+}
+
+/* =========================================================================
+   4. 阶梯状像素边框 (Stepped Pixel Borders) & 通用组件
+   ========================================================================= */
+.pixel-box {
+  background: var(--bg-panel);
+  border: 2px solid var(--bevel-light);
+  box-shadow:
+    0 -3px 0 0 var(--border-outline),
+    0 3px 0 0 var(--border-outline),
+    -3px 0 0 0 var(--border-outline),
+    3px 0 0 0 var(--border-outline),
+    inset -2px -2px 0 0 var(--bevel-dark),
+    inset 2px 2px 0 0 rgba(122, 146, 199, 0.18),
+    6px 6px 0 0 var(--shadow-hard);
+}
+
+.pixel-inset {
+  background: var(--bg-inset);
+  border: 2px solid var(--bevel-dark);
+  box-shadow:
+    inset 2px 2px 0 0 #070910,
+    inset -2px -2px 0 0 #2b3550;
+}
+
+.pixel-btn {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--text-main);
+  background: var(--bg-panel-alt);
+  border: 2px solid var(--bevel-light);
+  padding: 7px 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    inset -2px -2px 0 0 var(--bevel-dark),
+    inset 2px 2px 0 0 rgba(255, 255, 255, 0.12),
+    3px 3px 0 0 var(--shadow-hard);
+  transition: transform 0.05s steps(2);
+}
+
+.pixel-btn:hover {
+  background: #323e5c;
+  border-color: var(--accent-cyan);
+}
+
+.pixel-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow:
+    0 -2px 0 0 var(--border-outline),
+    0 2px 0 0 var(--border-outline),
+    -2px 0 0 0 var(--border-outline),
+    2px 0 0 0 var(--border-outline),
+    inset 2px 2px 0 0 var(--bevel-dark),
+    1px 1px 0 0 var(--shadow-hard);
+}
+
+.pixel-btn.is-active {
+  background: #27444a;
+  border-color: var(--accent-cyan);
+  color: var(--accent-gold);
+}
+
+.pixel-btn.is-warn {
+  background: #422b32;
+  border-color: var(--accent-coral);
+  color: var(--text-main);
+}
+
+.mini-btn {
+  padding: 4px 7px;
+  font-size: 9px;
+}
+
+.status-pill {
+  font-size: 9px;
+  padding: 3px 6px;
+  background: var(--bg-inset);
+  border: 2px solid var(--bevel-dark);
+  color: var(--accent-green);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.status-pill.is-loading {
+  color: var(--accent-gold);
+}
+
+.status-pill.is-error {
+  color: var(--accent-coral);
+}
+
+.search-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  min-width: 0;
+}
+
+.search-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-main);
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  padding: 6px 0;
+}
+
+.search-input::placeholder {
+  color: var(--text-dim);
+}
+
+.search-dropdown {
+  margin-top: 8px;
+  padding: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: none;
+}
+
+.search-dropdown.is-open {
+  display: block;
+}
+
+.search-result-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 2px solid transparent;
+  color: var(--text-main);
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  padding: 7px 8px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-result-item:hover {
+  background: var(--bg-panel-alt);
+  border-color: var(--accent-cyan);
+}
+
+.search-result-sub {
+  color: var(--text-muted);
+  font-size: 9px;
+  flex-shrink: 0;
+}
