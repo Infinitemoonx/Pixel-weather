@@ -4,4 +4,7 @@ android/build/
 android/app/build/
 android/capacitor-cordova-android-plugins/build/
 *.apk
+*.jks
+*.keystore
+android/keystore.properties
 .DS_Store

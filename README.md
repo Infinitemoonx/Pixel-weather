@@ -1,27 +1,32 @@
 # 像素天气 (Pixel Weather)
 
-一款复古像素风的跨平台天气应用，融合了动态像素天空画布、交互式全球气象地图与多数据源实时预报，支持 Web 端直接运行以及通过 Capacitor 打包为 Android 原生应用。
+一款纯原生 **Kotlin + Jetpack Compose** 构建的复古 16-bit 像素风 Android 天气应用（最低支持 Android 10 / API 29），融合动态像素天空画布、原生交互气象地图与风场粒子引擎、多数据源实时预报以及三款桌面小组件家族。
 
 ---
 
 ## ✨ 主要特性
 
-- **双模式界面切换**
-  - **主页模式**：参考 iOS 天气布局的像素风单页看板，支持下拉刷新、GPS 定位、收藏城市管理与个性化设置。
-  - **地图模式**：基于 Leaflet 1.9.4 与 Canvas 的全局交互式气象地图，支持风场粒子动画与多城市天气概览。
-- **动态像素天空背景**：根据当前时间（昼夜/日出日落）与天气状况，通过 HTML5 Canvas 实时渲染像素风天空、云层与降水粒子效果。
-- **多数据源气象适配**：支持聚合/切换多种气象数据源（Open-Meteo、和风天气、挪威气象局 Met.no、腾讯气象等），提供逐小时、逐日预报、空气质量（AQI）、紫外线、露点温度、短时降水趋势及预警信息。
-- **内置城市索引与地理编码**：内置中国主要城市与全球热门城市索引，支持中英文/拼音模糊搜索及逆地理编码定位。
-- **Android 原生支持**：基于 Capacitor 6 构建 Android 工程，支持原生网络请求桥接与桌面小组件（Widget）扩展。
+- **纯原生 Jetpack Compose 像素设计系统**
+  - 严格零圆角、硬偏移阴影与阶梯高光边框，内置 `Zpix` 与 `Press Start 2P` 像素字体与 36 枚 16×16 像素矩阵图标。
+- **动态像素天空 & 主页模式**
+  - Bayer 4×4 有序抖动渐变天空、实时太阳/月相、闪烁星空、随风速漂移的像素云与雨雪闪电粒子，支持 `60 / 30 / 15 / 静止` 帧率调节与生命周期自动停帧省电。
+  - 支持下拉刷新、原生 GPS 定位、多城市收藏与左右手势切换、气象预警横幅、2 小时 15 分钟粒度短临降水柱图、RPG 天气状态 Buff、24 小时逐小时预报、可展开 7 日预报、天象太阳轨道/月相以及 2×4 扩展指标。
+- **原生交互气象地图模式**
+  - 基于 Web Mercator 栅格瓦片引擎（支持高德 / Esri / OSM 自动容灾回退），叠加像素晨昏线光照、5×4 视野风场双线性插值 140 粒子流线、降水脉冲环与 24 小时交互时间轴。
+- **多数据源实时适配与离线秒开**
+  - 支持 **腾讯天气 / 挪威气象 (MET Norway) / 和风天气 / Open-Meteo** 四大数据源切换与自动降级兜底，最多缓存 12 个城市实现离线秒开。
+- **桌面小组件家族与后台通知**
+  - 提供 4×2 像素天气时钟、2×2 极简实况、4×2 未来 5 日趋势 3 款小组件（支持经典 / 半透 / 透明 / GameBoy 四套主题预览与一键固定桌面），以及 `WorkManager` 定时后台同步、常驻通知栏、灾害预警、临雨提醒与早晚简报。
 
 ---
 
 ## 🛠️ 技术栈
 
-- **前端核心**：原生 HTML5 / CSS3 / ES Modules（零构建工具依赖）
-- **图形与字体**：HTML5 Canvas、`DotGothic16` & `Press Start 2P` 像素字体
-- **地图引擎**：[Leaflet 1.9.4](https://leafletjs.com/)
-- **跨平台容器**：[Capacitor 6](https://capacitorjs.com/) (`@capacitor/core`, `@capacitor/android`)
+- **语言与构建**：Kotlin 2.3 + Gradle Kotlin DSL + Version Catalog（`android/gradle/libs.versions.toml`）
+- **UI 框架**：Jetpack Compose + Material3 + Compose Canvas
+- **架构与并发**：MVVM + Repository、`Coroutines` & `StateFlow`
+- **网络与序列化**：OkHttp 4 + `kotlinx.serialization`
+- **后台与定位**：`WorkManager` (`CoroutineWorker`) + 原生 `LocationManager` + `AudioTrack` 8-bit 合成音效
 
 ---
 
@@ -29,70 +34,52 @@
 
 ```text
 weather/
-├── index.html               # 应用主入口页面
-├── capacitor.config.json    # Capacitor 配置 (appId: com.pixel.meteo)
-├── package.json             # 依赖与构建脚本
-├── scripts/
-│   ├── sync-web.mjs         # 同步 Web 资源到 www/ 目录
-│   └── gen-icons.mjs        # 生成应用图标脚本
-├── src/
-│   ├── js/
-│   │   ├── main.js          # 应用启动入口
-│   │   ├── api.js           # 多数据源气象接口与城市搜索
-│   │   ├── config.js        # API 配置与内置城市库
-│   │   ├── state.js         # 全局状态管理
-│   │   ├── storage.js       # 本地持久化存储
-│   │   ├── router.js        # 视图与模式切换路由
-│   │   ├── home-view.js     # 主页视图渲染
-│   │   ├── map-view.js      # 地图视图渲染
-│   │   ├── settings-view.js # 设置视图渲染
-│   │   ├── canvas-sky.js    # 像素天空动态画布
-│   │   ├── canvas-map.js    # 地图风场/气象粒子画布
-│   │   ├── icons.js         # 像素风 SVG/Canvas 图标
-│   │   ├── weather-controller.js # 气象数据刷新与调度
-│   │   ├── weather-utils.js # 气象计算与 WMO 代码转换
-│   │   └── native-bridge.js # Capacitor 原生桥接与小组件通信
-│   └── styles/              # 模块化像素风样式表
-├── www/                     # 同步后的 Web 静态产物目录
-└── android/                 # Capacitor Android 原生工程
+├── README.md
+└── android/
+    ├── build.gradle.kts
+    ├── settings.gradle.kts
+    ├── gradle/libs.versions.toml
+    └── app/src/
+        ├── main/java/com/pixel/meteo/
+        │   ├── PixelWeatherApp.kt              # Application 与 AppContainer 依赖装配
+        │   ├── MainActivity.kt                 # 单 Activity 入口与权限协调
+        │   ├── core/
+        │   │   ├── designsystem/               # PixelTheme、配色、像素边框/按钮原语
+        │   │   ├── pixel/                      # 16×16 像素图标矩阵与缓存渲染器
+        │   │   ├── feedback/                   # 原生震动与 8-bit 掌机音效合成
+        │   │   ├── format/                     # 单位、时间制式与短城名格式化
+        │   │   └── location/                   # 原生 GPS/网络定位封装
+        │   ├── domain/
+        │   │   ├── model/                      # 气象、城市、设置、图层不可变模型
+        │   │   └── calc/                       # 天文晨昏线、月相、RPG Buff、WMO 映射
+        │   ├── data/
+        │   │   ├── city/                       # 内置城市库与地图瓦片配置
+        │   │   ├── local/                      # 统一 SharedPreferences 与离线缓存仓库
+        │   │   ├── remote/                     # 腾讯/挪威/和风/Open-Meteo/地理编码适配
+        │   │   └── repository/                 # 数据源路由、自动降级与后台同步
+        │   ├── ui/
+        │   │   ├── MainViewModel.kt            # 全局单向数据流与页面状态管理
+        │   │   ├── home/                       # 主页界面与 PixelSkyCanvas 天空引擎
+        │   │   ├── map/                        # Web Mercator 地图、粒子/晨昏线引擎与视图
+        │   │   └── settings/                   # 系统设置、小组件实时预览与通知管理
+        │   ├── WeatherClockWidgetProvider.kt   # 4×2 像素天气时钟小组件
+        │   ├── WeatherCompactWidgetProvider.kt # 2×2 极简实况小组件
+        │   ├── WeatherForecastWidgetProvider.kt# 4×2 5日趋势小组件
+        │   ├── WeatherNotificationHelper.kt    # 常驻/预警/临雨/简报通知管理
+        │   ├── WeatherSyncWorker.kt            # WorkManager 后台定时同步
+        │   └── NotificationRefreshReceiver.kt  # 通知栏快捷刷新广播接收器
+        └── test/java/com/pixel/meteo/          # JVM 单元测试套件
 ```
 
 ---
 
-## 🚀 快速开始
+## 🚀 构建与测试
 
-### 1. 安装依赖
-
-```bash
-npm install
-```
-
-### 2. 本地 Web 预览
-
-由于项目采用原生 ES Modules，请使用任意本地静态服务器打开项目根目录（例如 VS Code Live Server 或 `npx serve`）：
+在 `android/` 目录下执行：
 
 ```bash
-npx serve .
+# 运行全部 JVM 单元测试并构建 Debug APK
+./gradlew testDebugUnitTest assembleDebug
 ```
 
-### 3. 同步资源并构建 Android 应用
-
-```bash
-# 将 Web 资源同步到 www/ 并更新 Android 工程
-npm run cap:sync
-
-# 在 Android Studio 中打开工程
-npm run android:open
-```
-
-生成应用图标：
-
-```bash
-npm run gen:icons
-```
-
----
-
-## 📄 开源协议
-
-ISC License
+或使用 Android Studio 直接打开 `android/` 目录运行。
