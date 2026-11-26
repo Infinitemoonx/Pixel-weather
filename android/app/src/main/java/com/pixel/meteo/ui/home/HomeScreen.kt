@@ -260,13 +260,16 @@ private fun HomeTopBar(
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 6.dp)
         ) {
             Text(
                 text = "像素天气",
                 fontFamily = ZpixFont,
                 fontSize = 15.sp,
-                color = PixelColors.AccentGold
+                color = PixelColors.AccentGold,
+                maxLines = 1
             )
             PixelStatusPill(
                 text = uiState.statusText,

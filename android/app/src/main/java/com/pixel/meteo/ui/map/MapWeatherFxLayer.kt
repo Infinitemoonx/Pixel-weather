@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -38,6 +39,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -72,13 +74,70 @@ private const val COLOR_DUSK_DEEP = 0x54A84E76.toInt()
 private const val COLOR_DAWN_SOFT = 0x3EE89C4A.toInt()
 private const val COLOR_DUSK_SOFT = 0x46D96459.toInt()
 
+internal data class WindCameraTransform(
+    val zoomRatio: Double,
+    val shiftGridX: Double,
+    val shiftGridY: Double
+)
+
+internal fun computeWindCameraTransform(
+    prevLat: Double,
+    prevLon: Double,
+    prevZoom: Double,
+    nextLat: Double,
+    nextLon: Double,
+    nextZoom: Double,
+    viewW: Double,
+    viewH: Double,
+    gridW: Int,
+    gridH: Int,
+    baseTilePx: Double
+): WindCameraTransform {
+    val zoomRatio = 2.0.pow(nextZoom - prevZoom)
+    val newWs = WebMercatorProjection.worldSize(nextZoom, baseTilePx)
+    var deltaWx = WebMercatorProjection.lonToWorldX(prevLon, newWs) - WebMercatorProjection.lonToWorldX(nextLon, newWs)
+    if (deltaWx > newWs * 0.5) deltaWx -= newWs
+    if (deltaWx < -newWs * 0.5) deltaWx += newWs
+    val deltaWy = WebMercatorProjection.latToWorldY(prevLat, newWs) - WebMercatorProjection.latToWorldY(nextLat, newWs)
+    val sx = viewW / gridW.toDouble()
+    val sy = viewH / gridH.toDouble()
+    return WindCameraTransform(
+        zoomRatio = zoomRatio,
+        shiftGridX = deltaWx / sx,
+        shiftGridY = deltaWy / sy
+    )
+}
+
+internal fun transformGridPoint(
+    gx: Float,
+    gy: Float,
+    gridW: Int,
+    gridH: Int,
+    transform: WindCameraTransform
+): Pair<Float, Float> {
+    val halfW = gridW * 0.5
+    val halfH = gridH * 0.5
+    val nx = ((gx - halfW) * transform.zoomRatio + halfW + transform.shiftGridX).toFloat()
+    val ny = ((gy - halfH) * transform.zoomRatio + halfH + transform.shiftGridY).toFloat()
+    return nx to ny
+}
+
+private class CameraAnchor(
+    var initialized: Boolean = false,
+    var lat: Double = 0.0,
+    var lon: Double = 0.0,
+    var zoom: Double = 0.0,
+    var gridW: Int = 0,
+    var gridH: Int = 0
+)
+
 private class WindParticle {
     var x = 0f
     var y = 0f
     var age = 0
     var maxAge = 60
-    val trailX = IntArray(TRAIL_CAP)
-    val trailY = IntArray(TRAIL_CAP)
+    val trailX = FloatArray(TRAIL_CAP)
+    val trailY = FloatArray(TRAIL_CAP)
     var trailHead = 0
     var trailLen = 0
     var tier = 0
@@ -188,6 +247,98 @@ fun MapWeatherFxLayer(
                 color = if (i % 5 == 0) Color(0xFF9AA8C7) else Color(0xFFF4F1DE)
             )
         }
+    }
+
+    val cameraAnchor = remember { CameraAnchor() }
+    val cameraRng = remember { Random(404) }
+    remember(centerLat, centerLon, zoom, viewSize, gridW, gridH, baseTilePx) {
+        if (viewSize.width > 0 && viewSize.height > 0) {
+            if (!cameraAnchor.initialized || cameraAnchor.gridW != gridW || cameraAnchor.gridH != gridH) {
+                cameraAnchor.initialized = true
+                cameraAnchor.lat = centerLat
+                cameraAnchor.lon = centerLon
+                cameraAnchor.zoom = zoom
+                cameraAnchor.gridW = gridW
+                cameraAnchor.gridH = gridH
+            } else if (centerLat != cameraAnchor.lat || centerLon != cameraAnchor.lon || zoom != cameraAnchor.zoom) {
+                val transform = computeWindCameraTransform(
+                    prevLat = cameraAnchor.lat,
+                    prevLon = cameraAnchor.lon,
+                    prevZoom = cameraAnchor.zoom,
+                    nextLat = centerLat,
+                    nextLon = centerLon,
+                    nextZoom = zoom,
+                    viewW = viewSize.width.toDouble(),
+                    viewH = viewSize.height.toDouble(),
+                    gridW = gridW,
+                    gridH = gridH,
+                    baseTilePx = baseTilePx
+                )
+                val zoomDelta = abs(zoom - cameraAnchor.zoom)
+                val largeJump = zoomDelta > 1.5 ||
+                    abs(transform.shiftGridX) > gridW * 0.8 ||
+                    abs(transform.shiftGridY) > gridH * 0.8
+                val areaRatio = if (transform.zoomRatio < 1.0) {
+                    (transform.zoomRatio * transform.zoomRatio).coerceIn(0.0, 1.0)
+                } else {
+                    1.0
+                }
+                val (minX, minY) = transformGridPoint(0f, 0f, gridW, gridH, transform)
+                val (maxX, maxY) = transformGridPoint(gridW.toFloat(), gridH.toFloat(), gridW, gridH, transform)
+
+                for (p in particles) {
+                    if (largeJump) {
+                        resetParticle(p, gridW, gridH, cameraRng, randomAge = true)
+                    } else if (transform.zoomRatio < 1.0 && cameraRng.nextDouble() > areaRatio) {
+                        var rx = cameraRng.nextFloat() * gridW
+                        var ry = cameraRng.nextFloat() * gridH
+                        for (attempt in 0 until 8) {
+                            if (rx < minX || rx > maxX || ry < minY || ry > maxY) break
+                            rx = cameraRng.nextFloat() * gridW
+                            ry = cameraRng.nextFloat() * gridH
+                        }
+                        p.x = rx
+                        p.y = ry
+                        p.age = cameraRng.nextInt(40)
+                        p.maxAge = 42 + cameraRng.nextInt(48)
+                        p.trailHead = 0
+                        p.trailLen = 0
+                        p.speedFactor = 0.78f + cameraRng.nextFloat() * 0.45f
+                        p.isArrowHead = cameraRng.nextFloat() < 0.14f
+                    } else {
+                        val (nx, ny) = transformGridPoint(p.x, p.y, gridW, gridH, transform)
+                        p.x = nx
+                        p.y = ny
+                        if (p.x < -10f || p.x > gridW + 10f || p.y < -10f || p.y > gridH + 10f) {
+                            resetParticle(p, gridW, gridH, cameraRng, randomAge = true)
+                        } else if (zoomDelta >= 0.45) {
+                            p.trailHead = 0
+                            p.trailLen = 0
+                        } else if (p.trailLen > 0) {
+                            val start = (p.trailHead - p.trailLen + TRAIL_CAP) % TRAIL_CAP
+                            for (j in 0 until p.trailLen) {
+                                val idx = (start + j) % TRAIL_CAP
+                                val (tx, ty) = transformGridPoint(
+                                    p.trailX[idx],
+                                    p.trailY[idx],
+                                    gridW,
+                                    gridH,
+                                    transform
+                                )
+                                p.trailX[idx] = tx
+                                p.trailY[idx] = ty
+                            }
+                        }
+                    }
+                }
+                cameraAnchor.lat = centerLat
+                cameraAnchor.lon = centerLon
+                cameraAnchor.zoom = zoom
+                cameraAnchor.gridW = gridW
+                cameraAnchor.gridH = gridH
+            }
+        }
+        Unit
     }
 
     // 1) 离屏像素晨昏线光照缓冲
@@ -306,22 +457,24 @@ fun MapWeatherFxLayer(
             val lonSpan = max(1e-6, windGrid.lonMax - windGrid.lonMin)
             val midLon = (windGrid.lonMin + windGrid.lonMax) * 0.5
 
+            val cellScaleX = viewSize.width.toDouble() / gridW
+            val cellScaleY = viewSize.height.toDouble() / gridH
             val rowLats = DoubleArray(wfRows) { r ->
                 WebMercatorProjection.screenToLatLon(
-                    0.0, r * windCellPx * pixelScale.toDouble(),
+                    0.0, r * windCellPx * cellScaleY,
                     centerLat, centerLon, zoom, viewSize.width.toDouble(), viewSize.height.toDouble(), baseTilePx
                 ).lat
             }
             val colLons = DoubleArray(wfCols) { c ->
                 WebMercatorProjection.screenToLatLon(
-                    c * windCellPx * pixelScale.toDouble(), 0.0,
+                    c * windCellPx * cellScaleX, 0.0,
                     centerLat, centerLon, zoom, viewSize.width.toDouble(), viewSize.height.toDouble(), baseTilePx
                 ).lon
             }
 
             for (r in 0 until wfRows) {
                 val cLat = rowLats[r].coerceIn(windGrid.latMin, windGrid.latMax)
-                val fy = ((cLat - windGrid.latMin) / latSpan) * (gRows - 1)
+                val fy = ((windGrid.latMax - cLat) / latSpan) * (gRows - 1)
                 val r0 = min(gRows - 2, floor(fy).toInt()).coerceAtLeast(0)
                 val r1 = min(gRows - 1, r0 + 1)
                 val ty = fy - r0
@@ -353,8 +506,15 @@ fun MapWeatherFxLayer(
         uField to vField
     }
 
+    val latestWindField by rememberUpdatedState(screenWindField)
+    val latestLayers by rememberUpdatedState(layers)
+    val latestPrecipKind by rememberUpdatedState(precipKind)
+    val latestPrecipIntensity by rememberUpdatedState(precipIntensity)
+    val latestWindSpeed by rememberUpdatedState(windSpeed)
+    val latestWindDirDeg by rememberUpdatedState(windDirDeg)
+
     fun sampleWind(x: Float, y: Float): Triple<Float, Float, Double> {
-        val (uArr, vArr) = screenWindField
+        val (uArr, vArr) = latestWindField
         val fx = (x / windCellPx).coerceIn(0f, (wfCols - 1.001f).coerceAtLeast(0f))
         val fy = (y / windCellPx).coerceIn(0f, (wfRows - 1.001f).coerceAtLeast(0f))
         val c0 = floor(fx).toInt()
@@ -385,7 +545,7 @@ fun MapWeatherFxLayer(
     var boltPoints by remember { mutableStateOf<List<Pair<Int, Int>>>(emptyList()) }
 
     LaunchedEffect(
-        active, fpsMode, lifecycleOwner, gridW, gridH, layers, precipKind, precipIntensity, windSpeed, windDirDeg, screenWindField
+        active, fpsMode, lifecycleOwner, gridW, gridH
     ) {
         if (!active || fpsMode == FpsMode.STATIC) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -400,7 +560,13 @@ fun MapWeatherFxLayer(
                 lastNs = nowNs
                 elapsedSec += dt
 
-                if (layers.wind) {
+                val curLayers = latestLayers
+                val curPrecipKind = latestPrecipKind
+                val curPrecipIntensity = latestPrecipIntensity
+                val curWindSpeed = latestWindSpeed
+                val curWindDirDeg = latestWindDirDeg
+
+                if (curLayers.wind) {
                     for (p in particles) {
                         p.age++
                         if (p.age > p.maxAge || p.x < -10f || p.x > gridW + 10f || p.y < -10f || p.y > gridH + 10f) {
@@ -422,8 +588,8 @@ fun MapWeatherFxLayer(
                         p.vx = vx2
                         p.vy = vy2
                         p.tier = getWindTier(spd2)
-                        p.trailX[p.trailHead] = p.x.roundToInt()
-                        p.trailY[p.trailHead] = p.y.roundToInt()
+                        p.trailX[p.trailHead] = p.x
+                        p.trailY[p.trailHead] = p.y
                         p.trailHead = (p.trailHead + 1) % TRAIL_CAP
                         if (p.trailLen < TRAIL_CAP) p.trailLen++
                         p.x += vx2 * dt
@@ -431,13 +597,13 @@ fun MapWeatherFxLayer(
                     }
                 }
 
-                if (layers.precip && precipKind != PrecipKind.NONE) {
-                    val activeRatio = min(1.0, 0.35 + precipIntensity * 0.16)
+                if (curLayers.precip && curPrecipKind != PrecipKind.NONE) {
+                    val activeRatio = min(1.0, 0.35 + curPrecipIntensity * 0.16)
                     val activeCount = (drops.size * activeRatio).toInt()
-                    val windTilt = ((windSpeed / 40.0) * sin((windDirDeg + 90.0) * PI / 180.0))
+                    val windTilt = ((curWindSpeed / 40.0) * sin((curWindDirDeg + 90.0) * PI / 180.0))
                         .coerceIn(-1.2, 1.2).toFloat()
 
-                    if (precipKind == PrecipKind.SNOW) {
+                    if (curPrecipKind == PrecipKind.SNOW) {
                         for (i in 0 until activeCount) {
                             val d = drops[i]
                             d.y += 28f * d.speed * dt
@@ -450,7 +616,7 @@ fun MapWeatherFxLayer(
                             if (d.x > gridW) d.x -= gridW
                         }
                     } else {
-                        val rainSpeed = if (precipKind == PrecipKind.DRIZZLE) 115f else 195f
+                        val rainSpeed = if (curPrecipKind == PrecipKind.DRIZZLE) 115f else 195f
                         for (i in 0 until activeCount) {
                             val d = drops[i]
                             d.y += rainSpeed * d.speed * dt
@@ -469,7 +635,7 @@ fun MapWeatherFxLayer(
                             splashes[i].life -= dt
                             if (splashes[i].life <= 0f) splashes.removeAt(i)
                         }
-                        if (precipKind == PrecipKind.THUNDER) {
+                        if (curPrecipKind == PrecipKind.THUNDER) {
                             if (lightningFlash <= 0f && rng.nextFloat() < 0.008f) {
                                 lightningFlash = 0.16f
                                 val bx = (gridW * (0.2f + rng.nextFloat() * 0.6f)).roundToInt()
@@ -495,7 +661,8 @@ fun MapWeatherFxLayer(
             .onSizeChanged { viewSize = it }
     ) {
         val tick = frameTick
-        if (tick < 0L) return@Canvas
+        val camSync = centerLat + centerLon + zoom
+        if (tick < 0L && camSync.isNaN()) return@Canvas
 
         val sx = size.width / gridW.toFloat()
         val sy = size.height / gridH.toFloat()
@@ -530,11 +697,16 @@ fun MapWeatherFxLayer(
                 val shadowColor = Color(0x6B090C14)
                 for (p in particles) {
                     val len = p.trailLen
-                    if (len == 0) continue
-                    val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
-                    for (j in 0 until len) {
-                        val idx = (start + j) % TRAIL_CAP
-                        drawRect(shadowColor, Offset((p.trailX[idx] + 1) * sx, (p.trailY[idx] + 1) * sy), Size(sx, sy))
+                    if (len > 0) {
+                        val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
+                        for (j in 0 until len) {
+                            val idx = (start + j) % TRAIL_CAP
+                            drawRect(
+                                shadowColor,
+                                Offset((p.trailX[idx].roundToInt() + 1) * sx, (p.trailY[idx].roundToInt() + 1) * sy),
+                                Size(sx, sy)
+                            )
+                        }
                     }
                     drawRect(shadowColor, Offset((p.x.roundToInt() + 1) * sx, (p.y.roundToInt() + 1) * sy), Size(sx, sy))
                 }
@@ -542,13 +714,18 @@ fun MapWeatherFxLayer(
 
             for (p in particles) {
                 val len = p.trailLen
-                if (len == 0) continue
                 val col = palette[p.tier]
-                val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
-                for (j in 0 until len) {
-                    val idx = (start + j) % TRAIL_CAP
-                    val alpha = (((j + 1).toFloat() / (len + 1)) * trailBaseAlpha).coerceIn(0f, 1f)
-                    drawRect(col.copy(alpha = alpha), Offset(p.trailX[idx] * sx, p.trailY[idx] * sy), Size(sx, sy))
+                if (len > 0) {
+                    val start = (p.trailHead - len + TRAIL_CAP) % TRAIL_CAP
+                    for (j in 0 until len) {
+                        val idx = (start + j) % TRAIL_CAP
+                        val alpha = (((j + 1).toFloat() / (len + 1)) * trailBaseAlpha).coerceIn(0f, 1f)
+                        drawRect(
+                            col.copy(alpha = alpha),
+                            Offset(p.trailX[idx].roundToInt() * sx, p.trailY[idx].roundToInt() * sy),
+                            Size(sx, sy)
+                        )
+                    }
                 }
                 if (p.isArrowHead && len >= 2) {
                     val angle = atan2(p.vy.toDouble(), p.vx.toDouble())

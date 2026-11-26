@@ -308,7 +308,7 @@ class MainViewModel(
                         cacheSavedAtMs = null,
                         lastSyncMs = nowMs,
                         statusTone = StatusPillTone.OK,
-                        statusText = "● ${data.sourceName} ${WeatherFormatter.formatSyncTime(nowMs, st.settings.timeFormat)}",
+                        statusText = "● ${WeatherFormatter.formatSyncTime(nowMs, st.settings.timeFormat)}",
                         cacheVersion = st.cacheVersion + 1
                     )
                 }
